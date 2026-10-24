@@ -16,6 +16,9 @@ const ca = {
   'account.connectedAs': 'Connectat com a {name}',
   'menu.openLogs': 'Obre la carpeta de registres',
   'menu.disconnect': 'Desconnecta de Dropbox',
+  'update.button': 'Nova versió {v}',
+  'update.title': "Obre la pàgina de descàrrega. Baixa l'instal·lador i executa'l: no cal desinstal·lar res.",
+  'update.available': 'Hi ha una versió nova de Dropbox Uploader ({v}). Prem «Nova versió» a dalt per descarregar-la.',
 
   'local.title': 'Aquest ordinador',
   'local.chooseFolder': 'Tria una carpeta…',
@@ -227,6 +230,9 @@ const es = {
   'account.connectedAs': 'Conectado como {name}',
   'menu.openLogs': 'Abrir la carpeta de registros',
   'menu.disconnect': 'Desconectar de Dropbox',
+  'update.button': 'Nueva versión {v}',
+  'update.title': 'Abre la página de descarga. Descarga el instalador y ejecútalo: no hace falta desinstalar nada.',
+  'update.available': 'Hay una versión nueva de Dropbox Uploader ({v}). Pulsa «Nueva versión» arriba para descargarla.',
 
   'local.title': 'Este ordenador',
   'local.chooseFolder': 'Elegir carpeta…',
@@ -438,6 +444,9 @@ const en = {
   'account.connectedAs': 'Connected as {name}',
   'menu.openLogs': 'Open log folder',
   'menu.disconnect': 'Disconnect from Dropbox',
+  'update.button': 'New version {v}',
+  'update.title': 'Opens the download page. Download the installer and run it: no need to uninstall anything.',
+  'update.available': 'A new version of Dropbox Uploader is available ({v}). Click "New version" at the top to download it.',
 
   'local.title': 'This computer',
   'local.chooseFolder': 'Choose folder…',

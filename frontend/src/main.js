@@ -22,6 +22,7 @@ const state = {
   q: { items: new Map(), order: [], summary: null },
   tab: 'uploading',
   uploading: false,
+  update: null,         // newer release found on GitHub: { version, url }
 };
 
 // ---------- helpers ----------
@@ -179,6 +180,8 @@ async function init() {
   else $('dropboxPanel').classList.remove('drop-target');
   applyQueueUpdate(await api().GetQueue());
 
+  checkForUpdate();
+
   if (state.app.connected) {
     hideWelcome();
     await loadAll();
@@ -192,6 +195,22 @@ async function init() {
 async function loadAll() {
   updateAccount();
   await Promise.all([loadPlaces(), loadLocal(''), loadDropbox(state.app.lastDropbox || '')]);
+}
+
+// Shows a "New version" button when GitHub has a newer release (checked once per start).
+async function checkForUpdate() {
+  const r = await api().CheckForUpdate().catch(() => null);
+  if (!r) return;
+  state.update = r;
+  renderUpdate();
+  toast(t('update.available', { v: r.version }), '', 10000);
+}
+
+function renderUpdate() {
+  if (!state.update) return;
+  $('updateText').textContent = t('update.button', { v: state.update.version });
+  $('updateBtn').title = t('update.title');
+  $('updateBtn').hidden = false;
 }
 
 function updateAccount() {
@@ -1013,6 +1032,7 @@ async function changeLanguage(code) {
   api().SetLanguage(code);
   applyStatic();
   updateAccount();
+  renderUpdate();
   if (!$('welcome').hidden) showWelcome();
   renderPlaces();
   if (state.local) renderLocal();
@@ -1041,6 +1061,7 @@ function wireUI() {
   $('accountBtn').onclick = (e) => { e.stopPropagation(); $('accountMenu').hidden = !$('accountMenu').hidden; };
   document.addEventListener('click', () => { $('accountMenu').hidden = true; });
   $('openLogs').onclick = () => api().OpenLogFolder();
+  $('updateBtn').onclick = () => rt().BrowserOpenURL(state.update.url);
   $('disconnect').onclick = async () => {
     const ok = await dialog({ title: t('dlg.disconnectTitle'), text: t('dlg.disconnectText'), okText: t('dlg.disconnect'), danger: true });
     if (!ok) return;

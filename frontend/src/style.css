@@ -67,6 +67,8 @@ code { background: var(--bg); padding: 1px 6px; border-radius: 4px; user-select:
 .topbar-right { display: flex; align-items: center; gap: 14px; }
 .workers { display: flex; align-items: center; gap: 8px; color: var(--muted); }
 .workers select { height: 32px; border: 1px solid var(--line-strong); border-radius: 7px; padding: 0 6px; background: var(--panel); }
+.update-btn { background: var(--ok-soft); border-color: var(--ok); color: var(--ok); font-weight: 600; }
+.update-btn:hover { background: var(--ok); color: #fff; }
 .account { position: relative; }
 .menu {
   position: absolute; right: 0; top: 42px; z-index: 30; min-width: 240px;

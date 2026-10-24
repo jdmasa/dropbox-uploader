@@ -25,6 +25,7 @@ import (
 	"dropboxuploader/internal/localfs"
 	"dropboxuploader/internal/media"
 	"dropboxuploader/internal/sysutil"
+	"dropboxuploader/internal/update"
 	"dropboxuploader/internal/uploader"
 )
 
@@ -613,6 +614,22 @@ func (a *App) SetViewMode(mode string) {
 func (a *App) SetWorkers(n int) {
 	a.queue.SetWorkers(n)
 	_ = a.cfg.Update(func(c *config.Config) { c.Workers = n })
+}
+
+// CheckForUpdate returns a newer published release, or nil when this is the latest
+// one or GitHub cannot be reached.
+func (a *App) CheckForUpdate() *update.Release {
+	ctx, cancel := context.WithTimeout(a.ctx, 15*time.Second)
+	defer cancel()
+	r, err := update.Latest(ctx, version)
+	if err != nil {
+		log.Printf("update check: %v", err)
+		return nil
+	}
+	if r != nil {
+		log.Printf("update available: %s", r.Version)
+	}
+	return r
 }
 
 // OpenLogFolder opens the folder with the log and queue files (for troubleshooting).

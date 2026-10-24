@@ -132,4 +132,12 @@ git tag v1.0.0
 git push origin v1.0.0
 ```
 
+Use plain `vX.Y.Z` tags (no `-beta` suffixes): the installer, the `.exe` properties and the update check all compare those three numbers.
+
+### Updates
+
+- The app checks GitHub Releases once per start. When a newer version exists it shows a **New version** button in the top bar that opens the release page.
+- Users just run the new `DropboxUploader-Setup-X.Y.Z.exe`; there is no need to uninstall first. The installer recognizes the existing install, says it is updating from version X to Y, skips the folder page and keeps the same folder. It warns before installing an older version over a newer one.
+- If the app is open, the installer asks it to close the same way the window's X button does, so the user is asked first when uploads are running. The app is ended by force only if it does not close. Settings, the Dropbox sign-in and the upload queue live in `%APPDATA%` / `%LOCALAPPDATA%` and survive updates and uninstalls.
+
 Every push to `main` also builds the app; the result is attached to the workflow run as an artifact.

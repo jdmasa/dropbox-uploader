@@ -79,6 +79,8 @@ func main() {
 		Windows: &windows.Options{
 			Theme:    windows.Light,
 			Messages: webviewMessages(cfg.Lang),
+			// The installer finds the open window by this class to ask it to close.
+			WindowClassName: "DropboxUploaderWindow",
 		},
 	})
 	if err != nil {
