@@ -3,14 +3,26 @@
 package localfs
 
 import (
+	"bufio"
+	"bytes"
 	"errors"
 	"fmt"
 	"image"
 	"image/color"
+	"image/jpeg"
+	"io"
+	"log"
+	"os"
+	"os/exec"
 	"runtime"
+	"strconv"
+	"strings"
+	"sync"
 	"syscall"
+	"time"
 	"unsafe"
 
+	"github.com/disintegration/imaging"
 	"golang.org/x/sys/windows"
 )
 
@@ -37,50 +49,181 @@ const (
 	siigbfThumbnailOnly = 0x8
 )
 
-type shellRequest struct {
-	path  string
-	size  int
-	reply chan shellResult
+// Thumbnail providers are third-party code (video codec packs, camera RAW
+// plug-ins...) loaded into whichever process asks for a thumbnail, and a buggy
+// one can crash it. So thumbnails are made by helper copies of this program
+// ("DropboxUploader.exe --thumbnail-worker"): if a provider crashes or hangs,
+// only the helper dies, that file just shows an icon, and a new helper starts.
+
+const (
+	helperCount   = 2
+	helperTimeout = 30 * time.Second
+)
+
+type helper struct {
+	cmd *exec.Cmd
+	in  io.WriteCloser
+	out *bufio.Reader
 }
 
-type shellResult struct {
-	img image.Image
-	err error
-}
+type helperSlot struct{ h *helper }
 
-var shellQueue = make(chan shellRequest)
-
-func init() {
-	// COM needs an initialised, OS-locked thread; keep a few dedicated ones.
-	for i := 0; i < 3; i++ {
-		go shellWorker()
-	}
-}
-
-func shellWorker() {
-	runtime.LockOSThread()
-	if err := windows.CoInitializeEx(0, windows.COINIT_APARTMENTTHREADED); err != nil {
-		var errno syscall.Errno
-		// S_FALSE (already initialised) is fine.
-		if !errors.As(err, &errno) || errno != 1 {
-			for req := range shellQueue {
-				req.reply <- shellResult{err: err}
-			}
+var (
+	helpers = func() chan *helperSlot {
+		ch := make(chan *helperSlot, helperCount)
+		for i := 0; i < helperCount; i++ {
+			ch <- &helperSlot{}
 		}
-	}
-	for req := range shellQueue {
-		img, err := shellThumbOnThread(req.path, req.size)
-		req.reply <- shellResult{img, err}
-	}
-}
+		return ch
+	}()
+	badMu sync.Mutex
+	bad   = map[string]bool{} // files that crashed or hung a helper (this session)
+)
 
 func shellThumbnailAvailable() bool { return true }
 
+// shellThumb asks a helper process for the thumbnail of path.
 func shellThumb(path string, size int) (image.Image, error) {
-	reply := make(chan shellResult, 1)
-	shellQueue <- shellRequest{path: path, size: size, reply: reply}
-	r := <-reply
-	return r.img, r.err
+	badMu.Lock()
+	skip := bad[path]
+	badMu.Unlock()
+	if skip {
+		return nil, errors.New("no thumbnail (provider failed earlier)")
+	}
+	slot := <-helpers
+	defer func() { helpers <- slot }()
+	if slot.h == nil {
+		h, err := startHelper()
+		if err != nil {
+			return nil, err
+		}
+		slot.h = h
+	}
+	b, err := slot.h.request(path, size)
+	if err == errHelperDied {
+		log.Printf("thumbnail helper failed on %q; restarting it", path)
+		slot.h.kill()
+		slot.h = nil
+		badMu.Lock()
+		bad[path] = true
+		badMu.Unlock()
+		return nil, err
+	}
+	if err != nil {
+		return nil, err
+	}
+	return jpeg.Decode(bytes.NewReader(b))
+}
+
+var errHelperDied = errors.New("thumbnail helper crashed or hung")
+
+func startHelper() (*helper, error) {
+	exe, err := os.Executable()
+	if err != nil {
+		return nil, err
+	}
+	cmd := exec.Command(exe, WorkerArg)
+	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: windows.CREATE_NO_WINDOW}
+	in, err := cmd.StdinPipe()
+	if err != nil {
+		return nil, err
+	}
+	out, err := cmd.StdoutPipe()
+	if err != nil {
+		return nil, err
+	}
+	if err := cmd.Start(); err != nil {
+		return nil, err
+	}
+	return &helper{cmd: cmd, in: in, out: bufio.NewReader(out)}, nil
+}
+
+func (h *helper) kill() {
+	_ = h.in.Close()
+	_ = h.cmd.Process.Kill()
+	go h.cmd.Wait()
+}
+
+// request sends "size<TAB>path" and reads "OK <n>" + n JPEG bytes, or "ERR <msg>".
+func (h *helper) request(path string, size int) ([]byte, error) {
+	type result struct {
+		b   []byte
+		err error
+	}
+	done := make(chan result, 1)
+	go func() {
+		if _, err := fmt.Fprintf(h.in, "%d\t%s\n", size, path); err != nil {
+			done <- result{err: errHelperDied}
+			return
+		}
+		line, err := h.out.ReadString('\n')
+		if err != nil {
+			done <- result{err: errHelperDied}
+			return
+		}
+		line = strings.TrimSpace(line)
+		if msg, ok := strings.CutPrefix(line, "ERR "); ok {
+			done <- result{err: errors.New(msg)}
+			return
+		}
+		n, err := strconv.Atoi(strings.TrimPrefix(line, "OK "))
+		if err != nil || n <= 0 || n > 16<<20 {
+			done <- result{err: errHelperDied}
+			return
+		}
+		b := make([]byte, n)
+		if _, err := io.ReadFull(h.out, b); err != nil {
+			done <- result{err: errHelperDied}
+			return
+		}
+		done <- result{b: b}
+	}()
+	select {
+	case r := <-done:
+		return r.b, r.err
+	case <-time.After(helperTimeout):
+		return nil, errHelperDied
+	}
+}
+
+// RunThumbnailWorker is the helper process: it answers thumbnail requests on
+// stdin/stdout until the main app closes the pipe.
+func RunThumbnailWorker() {
+	runtime.LockOSThread()
+	_ = windows.SetPriorityClass(windows.CurrentProcess(), windows.BELOW_NORMAL_PRIORITY_CLASS)
+	if err := windows.CoInitializeEx(0, windows.COINIT_APARTMENTTHREADED); err != nil {
+		var errno syscall.Errno
+		if !errors.As(err, &errno) || errno != 1 { // S_FALSE (already initialised) is fine
+			return
+		}
+	}
+	in := bufio.NewReader(os.Stdin)
+	out := bufio.NewWriter(os.Stdout)
+	for {
+		line, err := in.ReadString('\n')
+		if err != nil {
+			return
+		}
+		sizeStr, path, ok := strings.Cut(strings.TrimRight(line, "\r\n"), "\t")
+		size, _ := strconv.Atoi(sizeStr)
+		if !ok || size <= 0 {
+			fmt.Fprintf(out, "ERR bad request\n")
+			out.Flush()
+			continue
+		}
+		var buf bytes.Buffer
+		img, err := shellThumbOnThread(path, size)
+		if err == nil {
+			err = jpeg.Encode(&buf, imaging.Fit(img, size, size, imaging.Linear), &jpeg.Options{Quality: 80})
+		}
+		if err != nil {
+			fmt.Fprintf(out, "ERR %s\n", strings.ReplaceAll(err.Error(), "\n", " "))
+		} else {
+			fmt.Fprintf(out, "OK %d\n", buf.Len())
+			out.Write(buf.Bytes())
+		}
+		out.Flush()
+	}
 }
 
 func shellThumbOnThread(path string, size int) (image.Image, error) {

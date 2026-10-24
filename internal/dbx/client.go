@@ -16,7 +16,8 @@ import (
 	"unicode/utf8"
 )
 
-const (
+// Variables so tests can point them at a fake server.
+var (
 	apiHost     = "https://api.dropboxapi.com/2/"
 	contentHost = "https://content.dropboxapi.com/2/"
 )
@@ -58,7 +59,7 @@ func (e *APIError) Error() string {
 
 // Retryable reports whether err is worth retrying (network failures, rate limits, server errors).
 func Retryable(err error) bool {
-	if err == nil || errors.Is(err, context.Canceled) || errors.Is(err, ErrNotLoggedIn) {
+	if err == nil || errors.Is(err, context.Canceled) || errors.Is(err, ErrNotLoggedIn) || errors.Is(err, ErrMissingScope) {
 		return false
 	}
 	var ae *APIError
@@ -209,6 +210,10 @@ func (c *Client) do(ctx context.Context, build func(token string) (*http.Request
 		if resp.StatusCode == http.StatusUnauthorized && attempt == 0 && strings.Contains(apiErr.Summary, "expired_access_token") {
 			c.Tokens.Invalidate()
 			continue
+		}
+		if resp.StatusCode == http.StatusUnauthorized && strings.Contains(apiErr.Summary, "missing_scope") {
+			// The token is valid but was granted before the app asked for this permission.
+			return ErrMissingScope
 		}
 		if resp.StatusCode == http.StatusUnauthorized {
 			return ErrNotLoggedIn

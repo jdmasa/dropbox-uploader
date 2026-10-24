@@ -39,6 +39,8 @@ var (
 	sessionMaxAge       = 6 * 24 * time.Hour // Dropbox sessions expire after 7 days
 	errPaused           = errors.New("paused")
 	finishRetryInterval = 5 * time.Second
+	readAttempts        = 8
+	readBackoff         = func(attempt int) time.Duration { return min(time.Duration(attempt)*5*time.Second, 30*time.Second) }
 )
 
 type Options struct {
@@ -506,7 +508,7 @@ func (m *Manager) release(it *Item, finishing bool, err error) {
 // when the closed session was handed to the finisher.
 func (m *Manager) process(ctx context.Context, it *Item) (bool, error) {
 	api := m.getAPI()
-	info, err := os.Stat(it.Local)
+	info, err := statFile(ctx, it.Local)
 	if err != nil {
 		return false, err
 	}
@@ -566,7 +568,7 @@ func (m *Manager) upload(ctx context.Context, api API, it *Item) error {
 	if err != nil {
 		return err
 	}
-	defer f.Close()
+	defer func() { f.Close() }()
 
 	m.mu.Lock()
 	it.Status = Uploading
@@ -590,7 +592,7 @@ func (m *Manager) upload(ctx context.Context, api API, it *Item) error {
 		}
 		n := min(ChunkSize, size-off)
 		data := buf[:n]
-		if _, err := f.ReadAt(data, off); err != nil && !(errors.Is(err, io.EOF) && n == 0) {
+		if err := readChunk(ctx, &f, it.Local, data, off); err != nil {
 			return err
 		}
 		last := off+n >= size
@@ -642,6 +644,55 @@ func (m *Manager) upload(ctx context.Context, api API, it *Item) error {
 			return nil
 		}
 	}
+}
+
+// statFile is os.Stat with the same patience as readChunk, for a disk that has
+// just been reconnected or is still spinning up.
+func statFile(ctx context.Context, path string) (os.FileInfo, error) {
+	var err error
+	for attempt := 0; attempt < readAttempts; attempt++ {
+		if attempt > 0 {
+			select {
+			case <-time.After(readBackoff(attempt)):
+			case <-ctx.Done():
+				return nil, ctx.Err()
+			}
+		}
+		var info os.FileInfo
+		if info, err = os.Stat(path); err == nil {
+			return info, nil
+		}
+	}
+	return nil, err
+}
+
+// readChunk fills data from the file at off. External disks may spin down or
+// briefly disconnect, so failed reads are retried for about two minutes,
+// reopening the file each time (the old handle is useless after a reconnect).
+func readChunk(ctx context.Context, f **os.File, path string, data []byte, off int64) error {
+	var err error
+	for attempt := 0; attempt < readAttempts; attempt++ {
+		if attempt > 0 {
+			select {
+			case <-time.After(readBackoff(attempt)):
+			case <-ctx.Done():
+				return ctx.Err()
+			}
+			nf, openErr := os.Open(path)
+			if openErr != nil {
+				err = openErr
+				continue
+			}
+			(*f).Close()
+			*f = nf
+		}
+		var n int
+		n, err = (*f).ReadAt(data, off)
+		if err == nil || (errors.Is(err, io.EOF) && n == len(data)) {
+			return nil
+		}
+	}
+	return err
 }
 
 func (m *Manager) addSent(it *Item, n int64) {

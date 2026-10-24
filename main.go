@@ -2,10 +2,13 @@ package main
 
 import (
 	"embed"
+	"fmt"
 	"io"
 	"log"
 	"os"
 	"path/filepath"
+	"runtime/debug"
+	"time"
 
 	"github.com/wailsapp/wails/v2"
 	"github.com/wailsapp/wails/v2/pkg/logger"
@@ -14,12 +17,26 @@ import (
 	"github.com/wailsapp/wails/v2/pkg/options/windows"
 
 	"dropboxuploader/internal/config"
+	"dropboxuploader/internal/i18n"
+	"dropboxuploader/internal/localfs"
 )
 
 //go:embed all:frontend/dist
 var assets embed.FS
 
 func main() {
+	if len(os.Args) > 1 && os.Args[1] == localfs.WorkerArg {
+		localfs.RunThumbnailWorker()
+		return
+	}
+
+	// If the app ever crashes, Go writes the reason here (Help: "Open log folder").
+	if f, err := os.OpenFile(filepath.Join(config.DataDir(), "crash.txt"), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600); err == nil {
+		fmt.Fprintf(f, "\n--- %s Dropbox Uploader %s started\n", time.Now().Format(time.RFC3339), version)
+		_ = debug.SetCrashOutput(f, debug.CrashOptions{})
+		f.Close() // SetCrashOutput keeps its own duplicate of the file
+	}
+
 	logPath := filepath.Join(config.DataDir(), "log.txt")
 	rotateLog(logPath)
 	if f, err := os.OpenFile(logPath, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600); err == nil {
@@ -60,12 +77,29 @@ func main() {
 		Logger:        logger.NewFileLogger(filepath.Join(config.DataDir(), "wails.log")),
 		Bind:          []interface{}{app},
 		Windows: &windows.Options{
-			Theme: windows.Light,
+			Theme:    windows.Light,
+			Messages: webviewMessages(cfg.Lang),
 		},
 	})
 	if err != nil {
 		log.Printf("error: %v", err)
 	}
+}
+
+// webviewMessages translates the dialogs Wails shows about WebView2.
+func webviewMessages(lang string) *windows.Messages {
+	m := windows.DefaultMessages()
+	m.InstallationRequired = i18n.T(lang, "wv.required")
+	m.UpdateRequired = i18n.T(lang, "wv.update")
+	m.MissingRequirements = i18n.T(lang, "wv.missing")
+	m.Webview2NotInstalled = i18n.T(lang, "wv.notInstalled")
+	m.Error = i18n.T(lang, "wv.error")
+	m.FailedToInstall = i18n.T(lang, "wv.failed")
+	m.DownloadPage = i18n.T(lang, "wv.download")
+	m.PressOKToInstall = i18n.T(lang, "wv.pressOK")
+	m.ContactAdmin = i18n.T(lang, "wv.admin")
+	m.WebView2ProcessCrash = i18n.T(lang, "wv.crash")
+	return m
 }
 
 // rotateLog keeps the log file from growing forever.

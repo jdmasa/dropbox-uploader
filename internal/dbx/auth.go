@@ -78,6 +78,10 @@ func (t *Tokens) Invalidate() {
 // shows them in the user's language ("err.key|detail" carries a parameter).
 var ErrNotLoggedIn = errors.New("err.notConnected")
 
+// ErrMissingScope means the user must sign in again so Dropbox grants a newly
+// added permission (e.g. creating shared links).
+var ErrMissingScope = errors.New("err.missingScope")
+
 type tokenResponse struct {
 	AccessToken  string `json:"access_token"`
 	RefreshToken string `json:"refresh_token"`

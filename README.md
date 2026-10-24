@@ -6,7 +6,7 @@ A simple Windows desktop app for **uploading** photos and videos to Dropbox with
 - **Windows:** 7 SP1, 8.1, 10 and 11, both 32-bit and 64-bit.
 
 - **Left panel:** this computer. Browse folders with large photo and video previews, and tick files or whole folders.
-- **Right panel:** your Dropbox. Pick the folder to upload into, or create a new one.
+- **Right panel:** your Dropbox. Pick the folder to upload into, create a new one, and organise what's there: cut/copy and paste, rename, and copy a share link (also from the right-click menu or with Ctrl+X/C/V and F2).
 - **Bottom panel:** the upload list, with overall and per-file progress, speed and time left. You can pause, cancel, retry, or move a file to the front.
 
 Why not the browser or the official app?
@@ -26,7 +26,7 @@ This app does it differently:
 - Desktop app (Go + [Wails](https://wails.io), WebView2). No browser and no local web server; only a temporary localhost port during the one-time Dropbox sign-in.
 - Previews:
   - JPEG/PNG/GIF/WebP thumbnails, rotated correctly.
-  - HEIC, RAW and video thumbnails through Windows' own thumbnail feature (the same one Explorer uses).
+  - HEIC, RAW and video thumbnails through Windows' own thumbnail feature (the same one Explorer uses). This runs in helper processes (`DropboxUploader.exe --thumbnail-worker`): third-party codecs that crash or hang only take a helper down, and the file just shows an icon.
   - Full-size preview with ← / → to step through photos and play videos.
 - Drag and drop:
   - From Windows Explorer onto the Dropbox panel.
@@ -35,6 +35,7 @@ This app does it differently:
   - Uploads use Dropbox upload sessions with `finish_batch_v2`. Committing in batches avoids Dropbox's `too_many_write_operations` errors.
   - Retries back off exponentially and respect Dropbox's `Retry-After` header.
   - Wrong-offset errors are corrected automatically, and the file's original date is kept.
+  - Reading from a disk that stalls or briefly disconnects (external drives) is retried for about two minutes, reopening the file each time.
 - Duplicates are detected with Dropbox's content hash. Name clashes with different content are renamed ("photo (1).jpg").
 - The queue is saved to disk (`%LOCALAPPDATA%\DropboxUploader\queue.json`) and survives restarts.
 - The PC is kept awake while uploading, and a Windows notification appears when everything is done.
@@ -49,7 +50,8 @@ The app signs in with OAuth 2 PKCE, so it needs a Dropbox **App key** but no sec
 3. On the **Settings** tab:
    - Under **OAuth 2 → Redirect URIs**, add `http://localhost:53682/callback`.
    - Copy the **App key**.
-4. On the **Permissions** tab, enable `files.metadata.read`, `files.content.write`, `files.content.read` and `account_info.read`, then click **Submit**.
+4. On the **Permissions** tab, enable `files.metadata.read`, `files.content.write`, `files.content.read`, `sharing.read`, `sharing.write` and `account_info.read`, then click **Submit**.
+   - The two `sharing.*` permissions are needed for "Copy link" (added in v0.3.0). People who connected before you enabled them are asked to reconnect once, the first time they create a link.
 5. While the app is in "Development" status, up to 500 users can link it, which is plenty for family use.
 
 Then either:
@@ -118,6 +120,8 @@ The installer script is `build/windows/installer/installer.nsi`; see the comment
 | `%LOCALAPPDATA%\DropboxUploader\queue.json` | Upload queue, including resume points |
 | `%LOCALAPPDATA%\DropboxUploader\thumbs\` | Thumbnail cache |
 | `%LOCALAPPDATA%\DropboxUploader\log.txt` | Log (account menu → *Open log folder*) |
+| `%LOCALAPPDATA%\DropboxUploader\crash.txt` | Details of any crash, for troubleshooting |
+| `%LOCALAPPDATA%\DropboxUploader\wails.log` | Log of the window/WebView2 layer |
 
 ## Releasing
 

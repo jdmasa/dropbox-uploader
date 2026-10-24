@@ -16,6 +16,9 @@ const state = {
   view: 'grid',
   dbx: null,            // current Dropbox listing
   dbxPath: '',
+  dbxSel: new Set(),    // selected Dropbox paths
+  clip: null,           // { mode: 'cut' | 'copy', paths: [...] } waiting to be pasted
+  focus: 'local',       // panel that receives keyboard shortcuts
   q: { items: new Map(), order: [], summary: null },
   tab: 'uploading',
   uploading: false,
@@ -56,16 +59,20 @@ function isNotConnected(e) {
   return String(e?.message ?? e ?? '').startsWith('err.notConnected');
 }
 
-function toast(msg, kind = '') {
+function toast(msg, kind = '', ms = 0) {
   const el = document.createElement('div');
   el.className = `toast ${kind}`;
   el.innerHTML = (kind === 'ok' ? icon('check') : kind === 'bad' ? icon('alert') : '') + `<span>${esc(msg)}</span>`;
   $('toasts').appendChild(el);
-  setTimeout(() => el.remove(), kind === 'bad' ? 7000 : 4000);
+  setTimeout(() => el.remove(), ms || (kind === 'bad' ? 7000 : 4000));
 }
 
 function showError(e) {
   const msg = errText(e);
+  if (String(e?.message ?? e ?? '').startsWith('err.missingScope')) {
+    reconnect();
+    return;
+  }
   if (isNotConnected(e)) {
     state.app.connected = false;
     showWelcome();
@@ -87,6 +94,7 @@ function dialog(o) {
     $('dialogCancel').textContent = o.cancelText || t('common.cancel');
     $('dialog').hidden = false;
     (input.hidden ? $('dialogOk') : input).focus();
+    if (!input.hidden && o.select) input.setSelectionRange(o.select[0], o.select[1]);
     const done = (ok) => {
       $('dialog').hidden = true;
       $('dialogOk').onclick = $('dialogCancel').onclick = input.onkeydown = null;
@@ -329,7 +337,7 @@ function setSelected(i, on) {
 
 function onLocalClick(ev) {
   const el = ev.target.closest('[data-i]');
-  if (!el) return;
+  if (!el || ev.target.tagName === 'LABEL') return;
   const i = +el.dataset.i;
   const e = state.local.entries[i];
   if (ev.target.closest('[data-open]')) { loadLocal(e.path); return; }
@@ -394,6 +402,11 @@ async function loadDropbox(path) {
   try {
     const l = await api().ListDropbox(path);
     l.entries = l.entries || [];
+    if (state.dbx?.path !== l.path) state.dbxSel.clear();
+    else {
+      const still = new Set(l.entries.map((e) => e.path));
+      for (const p of [...state.dbxSel]) if (!still.has(p)) state.dbxSel.delete(p);
+    }
     state.dbx = l;
     state.dbxPath = l.path;
     renderDropbox();
@@ -407,18 +420,21 @@ function renderDropbox() {
   const l = state.dbx;
   renderCrumbs($('dbxCrumbs'), l.crumbs, 'dbx');
   $('dbxUp').disabled = !l.path;
+  $('folderLink').disabled = !l.path; // the Dropbox root itself can't be shared
   const destName = l.path || t('dbx.root');
   $('destPath').textContent = destName;
   $('dropDest').textContent = l.path ? l.path.split('/').pop() : 'Dropbox';
   updateUploadButton();
   const box = $('dbxFiles');
   dbxLazy.disconnect();
+  updateDbxBars();
   if (!l.entries.length) {
     box.innerHTML = `<div class="empty">${t('dbx.empty')}</div>`;
     return;
   }
   box.innerHTML = l.entries.map((e, i) => `
-    <div class="tile ${e.kind}" data-i="${i}" ${e.kind === 'folder' ? `data-path="${esc(e.path)}"` : ''} title="${esc(e.name)}${e.kind === 'folder' ? ` – ${t('dbx.clickToOpen')}` : ''}">
+    <div class="tile ${e.kind} ${state.dbxSel.has(e.path) ? 'selected' : ''} ${isCut(e.path) ? 'cut' : ''}" data-i="${i}" ${e.kind === 'folder' ? `data-path="${esc(e.path)}"` : ''} title="${esc(e.name)}${e.kind === 'folder' ? ` – ${t('dbx.clickToOpen')}` : ''}">
+      <label class="sel"><input type="checkbox" tabindex="-1" ${state.dbxSel.has(e.path) ? 'checked' : ''}></label>
       <div class="thumb" data-kind="${e.kind}">${e.kind === 'folder' ? icon('folder')
         : e.thumb ? `<img data-src="${esc(dbxThumb(e.path))}" alt="">` : icon(KIND_ICON[e.kind] || 'file')}</div>
       <div class="name">${esc(e.name)}</div>
@@ -428,9 +444,172 @@ function renderDropbox() {
 
 function onDropboxClick(ev) {
   const el = ev.target.closest('[data-i]');
-  if (!el) return;
-  const e = state.dbx.entries[+el.dataset.i];
-  if (e.kind === 'folder') loadDropbox(e.path);
+  // A click on a checkbox's label is followed by a click on the checkbox itself.
+  if (!el || ev.target.tagName === 'LABEL') return;
+  const i = +el.dataset.i;
+  const e = state.dbx.entries[i];
+  // Folders open with a click; the checkbox (or Ctrl/Shift-click, or a click on a file) selects.
+  if (ev.target.closest('.sel') || ev.ctrlKey || ev.metaKey || ev.shiftKey || e.kind !== 'folder') {
+    setDbxSelected(i, !state.dbxSel.has(e.path));
+    updateDbxBars();
+    return;
+  }
+  loadDropbox(e.path);
+}
+
+function setDbxSelected(i, on) {
+  const e = state.dbx.entries[i];
+  if (on) state.dbxSel.add(e.path); else state.dbxSel.delete(e.path);
+  const el = $('dbxFiles').querySelector(`[data-i="${i}"]`);
+  if (el) {
+    el.classList.toggle('selected', on);
+    el.querySelector('input').checked = on;
+  }
+}
+
+function dbxSelectAll(on) {
+  state.dbx?.entries.forEach((_, i) => setDbxSelected(i, on));
+  updateDbxBars();
+}
+
+function dbxSelected() {
+  return (state.dbx?.entries || []).filter((e) => state.dbxSel.has(e.path));
+}
+
+const isCut = (p) => state.clip?.mode === 'cut' && state.clip.paths.includes(p);
+
+function updateDbxBars() {
+  const n = state.dbxSel.size;
+  $('dbxActions').hidden = !n;
+  $('dbxSelText').textContent = tn('org.selected', n);
+  $('actRename').disabled = n !== 1;
+  $('actLink').disabled = n !== 1;
+  const c = state.clip;
+  $('clipBar').hidden = !c;
+  if (c) {
+    $('clipText').textContent = tn(c.mode === 'cut' ? 'org.clipCut' : 'org.clipCopy', c.paths.length);
+    $('pasteLabel').textContent = t('org.pasteHere');
+  }
+}
+
+// ---------- organising Dropbox: cut / copy / paste / rename / link ----------
+
+function clipSelected(mode) {
+  const paths = dbxSelected().map((e) => e.path);
+  if (!paths.length) return;
+  state.clip = { mode, paths };
+  state.dbxSel.clear();
+  renderDropbox();
+}
+
+function clearClip() {
+  state.clip = null;
+  renderDropbox();
+}
+
+async function paste() {
+  const c = state.clip;
+  if (!c || !state.app.connected) return;
+  const dest = state.dbxPath;
+  const destName = dest ? dest.split('/').pop() : 'Dropbox';
+  $('pasteBtn').disabled = true;
+  toast(t(c.mode === 'cut' ? 'org.moving' : 'org.copying'));
+  try {
+    const r = c.mode === 'cut' ? await api().MoveDropbox(c.paths, dest) : await api().CopyDropbox(c.paths, dest);
+    if (c.mode === 'cut') state.clip = null;
+    if (r.done) toast(tn(c.mode === 'cut' ? 'org.moved' : 'org.copied', r.done, { dest: destName }), 'ok');
+    if (r.failed) toast(tn('org.someFailed', r.failed, { err: tErr(r.firstError) }), 'bad');
+  } catch (e) {
+    showError(e);
+  } finally {
+    $('pasteBtn').disabled = false;
+    await loadDropbox(state.dbxPath);
+  }
+}
+
+async function renameSelected() {
+  const [e] = dbxSelected();
+  if (!e) return;
+  const dot = e.kind === 'folder' ? -1 : e.name.lastIndexOf('.');
+  const name = await dialog({
+    title: t('org.rename'), text: t('org.renameText', { name: e.name }), input: e.name,
+    okText: t('org.rename'), select: [0, dot > 0 ? dot : e.name.length],
+  });
+  if (!name || name.trim() === e.name) return;
+  try {
+    await api().RenameDropbox(e.path, name);
+    state.dbxSel.clear();
+    toast(t('org.renamed', { name: name.trim() }), 'ok');
+    await loadDropbox(state.dbxPath);
+  } catch (err) { showError(err); }
+}
+
+async function shareLink(path) {
+  if (!path) return;
+  toast(t('org.linkMaking'));
+  try {
+    const url = await api().ShareLink(path);
+    toast(t('org.linkCopied', { url }), 'ok', 12000);
+  } catch (e) { showError(e); }
+}
+
+// Asked when a feature needs a Dropbox permission granted after the user first connected.
+async function reconnect() {
+  const ok = await dialog({ title: t('org.reconnectTitle'), text: t('org.reconnectText'), okText: t('org.reconnect') });
+  if (!ok) return;
+  toast(t('welcome.hintWaiting'));
+  try {
+    state.app = await api().Connect();
+    updateAccount();
+    toast(t('toast.connected', { name: state.app.accountName }), 'ok');
+  } catch (e) { toast(errText(e), 'bad'); }
+}
+
+// Right-click menu for the Dropbox panel.
+function openDbxMenu(ev) {
+  ev.preventDefault();
+  const el = ev.target.closest('#dbxFiles [data-i]');
+  if (el) {
+    const i = +el.dataset.i;
+    if (!state.dbxSel.has(state.dbx.entries[i].path)) {
+      dbxSelectAll(false);
+      setDbxSelected(i, true);
+      updateDbxBars();
+    }
+  }
+  const sel = el ? dbxSelected() : [];
+  const one = sel.length === 1 ? sel[0] : null;
+  const items = [];
+  if (one?.kind === 'folder') items.push(['open', 'folderOpen', t('org.open')]);
+  if (sel.length) items.push(['cut', 'cut', t('org.cut')], ['copy', 'copy', t('org.copy')]);
+  if (one) items.push(['rename', 'rename', t('org.rename')], ['link', 'link', t('org.link')], ['web', 'external', t('org.openWeb')]);
+  if (items.length) items.push(null);
+  if (state.clip) items.push(['paste', 'paste', t('org.pasteHere')]);
+  items.push(['newFolder', 'folderPlus', t('dbx.newFolder')]);
+  if (state.dbxPath) items.push(['folderLink', 'link', t('dbx.folderLink')]);
+  const menu = $('ctxMenu');
+  menu.innerHTML = items.map((it) => (it ? `<button data-act="${it[0]}">${icon(it[1])}<span>${esc(it[2])}</span></button>` : '<hr>')).join('');
+  menu.hidden = false;
+  const { innerWidth: w, innerHeight: h } = window;
+  const r = menu.getBoundingClientRect();
+  menu.style.left = `${Math.min(ev.clientX, w - r.width - 8)}px`;
+  menu.style.top = `${Math.min(ev.clientY, h - r.height - 8)}px`;
+  menu.onclick = (e) => {
+    const b = e.target.closest('[data-act]');
+    if (!b) return;
+    menu.hidden = true;
+    ({
+      open: () => loadDropbox(one.path),
+      cut: () => clipSelected('cut'),
+      copy: () => clipSelected('copy'),
+      rename: renameSelected,
+      link: () => shareLink(one.path),
+      web: () => api().OpenInDropbox(one.path, one.kind === 'folder'),
+      paste,
+      newFolder,
+      folderLink: () => shareLink(state.dbxPath),
+    })[b.dataset.act]();
+  };
 }
 
 function onDropboxDblClick(ev) {
@@ -706,7 +885,7 @@ function updateRow(el, it) {
   if (it.status === 'queued') acts.push(['top', 'top', 'act.top'], ['remove', 'close', 'act.remove']);
   if (it.status === 'checking' || it.status === 'uploading') acts.push(['remove', 'close', 'act.cancel']);
   if (it.status === 'failed') acts.push(['retry', 'refresh', 'act.retry'], ['remove', 'close', 'act.remove']);
-  if (it.status === 'done' || it.status === 'skipped') acts.push(['open', 'external', 'act.open'], ['remove', 'close', 'act.remove']);
+  if (it.status === 'done' || it.status === 'skipped') acts.push(['link', 'link', 'org.link'], ['open', 'external', 'act.open'], ['remove', 'close', 'act.remove']);
   el.querySelector('.qactions').innerHTML = acts.map(([a, ic2, k]) => `<button data-act="${a}" title="${esc(t(k))}">${icon(ic2)}</button>`).join('');
 }
 
@@ -720,6 +899,7 @@ function onQueueClick(ev) {
     case 'remove': api().Remove([id]); break;
     case 'retry': api().Retry([id]); break;
     case 'open': if (it) api().OpenInDropbox(it.resultPath || it.dest, false); break;
+    case 'link': if (it) shareLink(it.resultPath || it.dest); break;
   }
 }
 
@@ -837,6 +1017,8 @@ async function changeLanguage(code) {
   renderPlaces();
   if (state.local) renderLocal();
   if (state.dbx) renderDropbox();
+  updateDbxBars();
+  $('ctxMenu').hidden = true;
   renderSummary();
   for (const el of rowEls.values()) el.remove();
   rowEls.clear();
@@ -910,6 +1092,21 @@ function wireUI() {
   $('dbxRefresh').onclick = () => loadDropbox(state.dbxPath);
   $('newFolder').onclick = newFolder;
   $('openDropboxWeb').onclick = () => api().OpenInDropbox(state.dbxPath || '/', true);
+  $('folderLink').onclick = () => shareLink(state.dbxPath);
+  $('actCut').onclick = () => clipSelected('cut');
+  $('actCopy').onclick = () => clipSelected('copy');
+  $('actRename').onclick = renameSelected;
+  $('actLink').onclick = () => { const [e] = dbxSelected(); if (e) shareLink(e.path); };
+  $('actClear').onclick = () => dbxSelectAll(false);
+  $('pasteBtn').onclick = paste;
+  $('clipCancel').onclick = clearClip;
+  $('dbxFiles').addEventListener('contextmenu', openDbxMenu);
+  document.addEventListener('mousedown', (e) => {
+    if (!e.target.closest('#ctxMenu')) $('ctxMenu').hidden = true;
+    if (e.target.closest('#dropboxPanel')) state.focus = 'dbx';
+    else if (e.target.closest('#localPanel')) state.focus = 'local';
+  });
+  $('dbxFiles').addEventListener('scroll', () => { $('ctxMenu').hidden = true; });
   wireInternalDrag();
 
   // Queue
@@ -946,6 +1143,18 @@ function wireUI() {
       return;
     }
     if (!$('dialog').hidden || e.target.tagName === 'INPUT') return;
+    if (e.key === 'Escape') $('ctxMenu').hidden = true;
+    if (state.focus === 'dbx' && state.dbx) {
+      const ctrl = e.ctrlKey || e.metaKey;
+      const k = e.key.toLowerCase();
+      if (ctrl && k === 'a') { e.preventDefault(); dbxSelectAll(true); return; }
+      if (ctrl && k === 'x') { e.preventDefault(); clipSelected('cut'); return; }
+      if (ctrl && k === 'c') { e.preventDefault(); clipSelected('copy'); return; }
+      if (ctrl && k === 'v') { e.preventDefault(); paste(); return; }
+      if (e.key === 'F2') { e.preventDefault(); if (state.dbxSel.size === 1) renameSelected(); return; }
+      if (e.key === 'Escape') { dbxSelectAll(false); return; }
+      if (e.key === 'Backspace' && state.dbxPath) { loadDropbox(state.dbx.parent); return; }
+    }
     if (e.key === 'F5') { e.preventDefault(); if (state.local) loadLocal(state.local.path); if (state.app.connected) loadDropbox(state.dbxPath); }
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'a') { e.preventDefault(); selectAll(true); }
     if (e.key === 'Escape') selectAll(false);

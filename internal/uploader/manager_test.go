@@ -332,3 +332,20 @@ func keys(m map[string][]byte) []string {
 	}
 	return k
 }
+
+func TestReadChunkReopensFile(t *testing.T) {
+	old := readBackoff
+	readBackoff = func(int) time.Duration { return time.Millisecond }
+	defer func() { readBackoff = old }()
+	p := writeFile(t, t.TempDir(), "clip.mov", 3000)
+	f, _ := os.Open(p)
+	f.Close() // simulate a handle that died when the disk disconnected
+	data := make([]byte, 1000)
+	if err := readChunk(context.Background(), &f, p, data, 1000); err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(data, mustRead(t, p)[1000:2000]) {
+		t.Fatal("wrong data")
+	}
+	f.Close()
+}

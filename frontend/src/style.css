@@ -289,3 +289,19 @@ code { background: var(--bg); padding: 1px 6px; border-radius: 4px; user-select:
 ::-webkit-scrollbar { width: 12px; height: 10px; }
 ::-webkit-scrollbar-thumb { background: #cdd3dd; border-radius: 6px; border: 3px solid transparent; background-clip: padding-box; }
 ::-webkit-scrollbar-thumb:hover { background-color: #aeb7c5; }
+
+/* ---------- Dropbox organising ---------- */
+.dbx-bar { display: flex; align-items: center; gap: 8px; padding: 7px 14px; border-bottom: 1px solid var(--line); background: var(--accent-softer); flex-wrap: wrap; }
+.dbx-bar .bar-text { flex: 1; min-width: 120px; font-size: 14px; }
+.dbx-bar > .ico-wrap .ico { color: var(--accent); }
+.btn.icon.small { width: 30px; height: 30px; }
+#dbxFiles .tile.selected { border-color: var(--accent); background: var(--accent-soft); }
+#dbxFiles .tile.cut { opacity: .45; }
+#dbxFiles .tile .sel { top: 5px; left: 5px; }
+.ctx-menu { position: fixed; z-index: 70; min-width: 220px; top: 0; right: auto; }
+.ctx-menu button { display: flex; align-items: center; gap: 10px; }
+.ctx-menu button:disabled { opacity: .4; cursor: default; background: none; }
+.ctx-menu hr { border: 0; border-top: 1px solid var(--line); margin: 4px 0; }
+.toast a { color: #9cc3ff; word-break: break-all; }
+#dbxFiles .tile .thumb { aspect-ratio: 16 / 10; }
+#dbxFiles .tile.folder .thumb .ico { width: 46px; height: 46px; }

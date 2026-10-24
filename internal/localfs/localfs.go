@@ -26,6 +26,9 @@ var (
 	videoExt    = map[string]bool{".mp4": true, ".m4v": true, ".mov": true, ".webm": true, ".avi": true, ".mkv": true, ".3gp": true, ".mts": true, ".m2ts": true, ".wmv": true, ".mpg": true, ".mpeg": true}
 )
 
+// WorkerArg starts the program as a thumbnail helper process (see shellthumb_windows.go).
+const WorkerArg = "--thumbnail-worker"
+
 // KindOf classifies a file by extension.
 func KindOf(name string) Kind {
 	ext := strings.ToLower(filepath.Ext(name))

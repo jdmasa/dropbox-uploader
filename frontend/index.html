@@ -82,7 +82,8 @@
         <h2><span data-icon="cloud"></span> <span data-i18n="dbx.title"></span></h2>
         <div class="head-actions">
           <button class="btn" id="newFolder"><span data-icon="folderPlus"></span> <span data-i18n="dbx.newFolder"></span></button>
-          <button class="btn" id="openDropboxWeb" data-i18n-title="dbx.openWeb"><span data-icon="external"></span></button>
+          <button class="btn icon" id="folderLink" data-i18n-title="dbx.folderLink"><span data-icon="link"></span></button>
+          <button class="btn icon" id="openDropboxWeb" data-i18n-title="dbx.openWeb"><span data-icon="external"></span></button>
         </div>
       </div>
       <div class="toolbar">
@@ -92,7 +93,21 @@
           <button class="btn icon" id="dbxRefresh" data-i18n-title="dbx.refresh"><span data-icon="refresh"></span></button>
         </div>
       </div>
-      <div class="files" id="dbxFiles"></div>
+      <div class="dbx-bar" id="clipBar" hidden>
+        <span data-icon="paste"></span>
+        <span class="bar-text" id="clipText"></span>
+        <button class="btn primary small" id="pasteBtn"><span data-icon="paste"></span> <span id="pasteLabel"></span></button>
+        <button class="btn small" id="clipCancel" data-i18n="common.cancel"></button>
+      </div>
+      <div class="dbx-bar sel-bar" id="dbxActions" hidden>
+        <span class="bar-text" id="dbxSelText"></span>
+        <button class="btn small" id="actCut"><span data-icon="cut"></span> <span data-i18n="org.cut"></span></button>
+        <button class="btn small" id="actCopy"><span data-icon="copy"></span> <span data-i18n="org.copy"></span></button>
+        <button class="btn small" id="actRename"><span data-icon="rename"></span> <span data-i18n="org.rename"></span></button>
+        <button class="btn small" id="actLink"><span data-icon="link"></span> <span data-i18n="org.link"></span></button>
+        <button class="btn icon small" id="actClear" data-i18n-title="sel.clear"><span data-icon="close"></span></button>
+      </div>
+      <div class="files" id="dbxFiles" tabindex="0"></div>
       <div class="destination">
         <span data-icon="target"></span>
         <div>
@@ -179,6 +194,8 @@
     </div>
   </div>
 </div>
+
+<div class="menu ctx-menu" id="ctxMenu" hidden></div>
 
 <div class="toasts" id="toasts"></div>
 

@@ -358,7 +358,7 @@ func (a *App) ListDropbox(folder string) (*DropboxListing, error) {
 		if folder != "" && errors.As(err, &ae) && strings.Contains(ae.Summary, "not_found") {
 			return a.ListDropbox("") // the remembered folder was deleted
 		}
-		return nil, err
+		return nil, dropboxError(err)
 	}
 	l := &DropboxListing{Path: folder, Crumbs: []localfs.Crumb{{Name: "Dropbox", Path: ""}}}
 	if folder != "" {
@@ -408,7 +408,157 @@ func (a *App) CreateDropboxFolder(parent, name string) (string, error) {
 	p := path.Join("/", parent, name)
 	ctx, cancel := context.WithTimeout(a.ctx, time.Minute)
 	defer cancel()
-	return p, c.CreateFolder(ctx, p)
+	if err := c.CreateFolder(ctx, p); err != nil {
+		return "", dropboxError(err)
+	}
+	return p, nil
+}
+
+// ---- Organising Dropbox: move, copy, rename, share ----
+
+// OpResult summarises a move or copy of several items.
+type OpResult struct {
+	Done       int    `json:"done"`
+	Failed     int    `json:"failed"`
+	FirstError string `json:"firstError,omitempty"`
+}
+
+// MoveDropbox moves files/folders into dest (cut & paste).
+func (a *App) MoveDropbox(paths []string, dest string) (OpResult, error) {
+	return a.relocate(paths, dest, true)
+}
+
+// CopyDropbox copies files/folders into dest (copy & paste).
+func (a *App) CopyDropbox(paths []string, dest string) (OpResult, error) {
+	return a.relocate(paths, dest, false)
+}
+
+func (a *App) relocate(paths []string, dest string, move bool) (OpResult, error) {
+	var res OpResult
+	c := a.dropbox()
+	if c == nil {
+		return res, dbx.ErrNotLoggedIn
+	}
+	dest = strings.TrimRight(dest, "/")
+	var items []dbx.Relocation
+	for _, p := range paths {
+		src := strings.TrimRight(p, "/")
+		parent := path.Dir(src)
+		if parent == "/" {
+			parent = ""
+		}
+		low, lowDest := strings.ToLower(src), strings.ToLower(dest)
+		switch {
+		case lowDest == low || strings.HasPrefix(lowDest+"/", low+"/"):
+			// A folder can't go inside itself.
+			res.Failed++
+			if res.FirstError == "" {
+				res.FirstError = "err.moveIntoItself"
+			}
+			continue
+		case move && strings.EqualFold(parent, dest):
+			res.Done++ // already there
+			continue
+		}
+		items = append(items, dbx.Relocation{From: src, To: dest + "/" + path.Base(src)})
+	}
+	if len(items) == 0 {
+		return res, nil
+	}
+	ctx, cancel := context.WithTimeout(a.ctx, 15*time.Minute)
+	defer cancel()
+	results, err := c.Relocate(ctx, items, move)
+	if err != nil {
+		log.Printf("relocate (move=%v) to %q: %v", move, dest, err)
+		return res, dropboxError(err)
+	}
+	for _, r := range results {
+		if r.Err != nil {
+			log.Printf("relocate item: %v", r.Err)
+			res.Failed++
+			if res.FirstError == "" {
+				res.FirstError = dropboxError(r.Err).Error()
+			}
+			continue
+		}
+		res.Done++
+	}
+	return res, nil
+}
+
+// RenameDropbox renames a file or folder; it returns the new path.
+func (a *App) RenameDropbox(p, name string) (string, error) {
+	c := a.dropbox()
+	if c == nil {
+		return "", dbx.ErrNotLoggedIn
+	}
+	name = strings.TrimSpace(name)
+	if name == "" || strings.ContainsAny(name, `/\`) {
+		return "", errors.New("err.folderName")
+	}
+	ctx, cancel := context.WithTimeout(a.ctx, 2*time.Minute)
+	defer cancel()
+	e, err := c.Rename(ctx, p, name)
+	if err != nil {
+		return "", dropboxError(err)
+	}
+	return e.PathDisplay, nil
+}
+
+// ShareLink creates (or reuses) a Dropbox link to a file or folder and copies it to the clipboard.
+func (a *App) ShareLink(p string) (string, error) {
+	c := a.dropbox()
+	if c == nil {
+		return "", dbx.ErrNotLoggedIn
+	}
+	ctx, cancel := context.WithTimeout(a.ctx, time.Minute)
+	defer cancel()
+	url, err := c.SharedLink(ctx, p)
+	if err != nil {
+		log.Printf("shared link for %q: %v", p, err)
+		return "", dropboxError(err)
+	}
+	runtime.ClipboardSetText(a.ctx, url)
+	return url, nil
+}
+
+// dropboxError turns Dropbox API errors into "err.*" keys the UI translates.
+func dropboxError(err error) error {
+	if errors.Is(err, dbx.ErrNotLoggedIn) || errors.Is(err, dbx.ErrMissingScope) {
+		return err
+	}
+	var ae *dbx.APIError
+	if !errors.As(err, &ae) {
+		if dbx.Retryable(err) {
+			return errors.New("err.network")
+		}
+		return err
+	}
+	s := ae.Summary
+	key := ""
+	switch {
+	case strings.Contains(s, "into_itself"):
+		key = "err.moveIntoItself"
+	case strings.Contains(s, "too_many_files"):
+		key = "err.tooManyFiles"
+	case strings.Contains(s, "conflict"):
+		key = "err.conflict"
+	case strings.Contains(s, "insufficient_space"), strings.Contains(s, "insufficient_quota"):
+		key = "err.dropboxFull"
+	case strings.Contains(s, "no_write_permission"), strings.Contains(s, "access_denied"):
+		key = "err.noWritePermission"
+	case strings.Contains(s, "disallowed_name"), strings.Contains(s, "malformed_path"):
+		key = "err.badName"
+	case strings.Contains(s, "not_found"):
+		key = "err.notFound"
+	case strings.Contains(s, "too_many_write_operations"), ae.Status == 429:
+		key = "err.dropboxBusy"
+	case ae.Status >= 500:
+		key = "err.dropboxDown"
+	default:
+		return errors.New("err.dropbox|" + s)
+	}
+	return errors.New(key)
 }
 
 // OpenInDropbox shows a file or folder on dropbox.com in the browser.
