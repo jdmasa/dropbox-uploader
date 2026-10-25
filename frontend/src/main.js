@@ -14,6 +14,7 @@ const state = {
   sel: new Set(),       // selected local paths
   anchor: -1,           // index for shift-click range selection
   view: 'grid',
+  dbxView: 'grid',
   dbx: null,            // current Dropbox listing
   dbxPath: '',
   dbxSel: new Set(),    // selected Dropbox paths
@@ -48,7 +49,7 @@ function fmtDuration(sec) {
 function fmtDate(s) {
   const d = new Date(s);
   if (isNaN(d) || d.getFullYear() < 1980) return '';
-  return d.toLocaleDateString(getLang(), { year: 'numeric', month: 'short', day: 'numeric' });
+  return d.toLocaleDateString(getLang(), { year: 'numeric', month: '2-digit', day: '2-digit' });
 }
 
 // Go errors arrive as "err.code" or "err.code|detail" and are translated here.
@@ -169,6 +170,7 @@ async function init() {
   fillLanguageSelects();
   applyStatic();
   state.view = state.app.viewMode === 'list' ? 'list' : 'grid';
+  state.dbxView = state.app.dbxViewMode === 'list' ? 'list' : 'grid';
   $('workers').value = String(state.app.workers);
   setViewButtons();
   restoreQueueHeight();
@@ -445,19 +447,32 @@ function renderDropbox() {
   $('dropDest').textContent = l.path ? l.path.split('/').pop() : 'Dropbox';
   updateUploadButton();
   const box = $('dbxFiles');
+  box.classList.toggle('list', state.dbxView === 'list');
   dbxLazy.disconnect();
   updateDbxBars();
   if (!l.entries.length) {
     box.innerHTML = `<div class="empty">${t('dbx.empty')}</div>`;
     return;
   }
-  box.innerHTML = l.entries.map((e, i) => `
-    <div class="tile ${e.kind} ${state.dbxSel.has(e.path) ? 'selected' : ''} ${isCut(e.path) ? 'cut' : ''}" data-i="${i}" ${e.kind === 'folder' ? `data-path="${esc(e.path)}"` : ''} title="${esc(e.name)}${e.kind === 'folder' ? ` – ${t('dbx.clickToOpen')}` : ''}">
-      <label class="sel"><input type="checkbox" tabindex="-1" ${state.dbxSel.has(e.path) ? 'checked' : ''}></label>
-      <div class="thumb" data-kind="${e.kind}">${e.kind === 'folder' ? icon('folder')
-        : e.thumb ? `<img data-src="${esc(dbxThumb(e.path))}" alt="">` : icon(KIND_ICON[e.kind] || 'file')}</div>
+  const media = (e) => (e.kind === 'folder' ? icon('folder')
+    : e.thumb ? `<img data-src="${esc(dbxThumb(e.path))}" alt="">` : icon(KIND_ICON[e.kind] || 'file'));
+  box.innerHTML = l.entries.map((e, i) => {
+    const cls = `${e.kind} ${state.dbxSel.has(e.path) ? 'selected' : ''} ${isCut(e.path) ? 'cut' : ''}`;
+    const attrs = `data-i="${i}" ${e.kind === 'folder' ? `data-path="${esc(e.path)}"` : ''} title="${esc(e.name)}${e.kind === 'folder' ? ` – ${t('dbx.clickToOpen')}` : ''}"`;
+    const check = `<label class="sel"><input type="checkbox" tabindex="-1" ${state.dbxSel.has(e.path) ? 'checked' : ''}></label>`;
+    if (state.dbxView === 'list') {
+      return `<div class="row ${cls}" ${attrs}>${check}
+        <div class="rthumb" data-kind="${e.kind}">${media(e)}</div>
+        <div class="rname">${esc(e.name)}</div>
+        <div class="rsize">${e.kind === 'folder' ? '' : fmtBytes(e.size)}</div>
+        <div class="rdate">${e.kind === 'folder' ? '' : fmtDate(e.modified)}</div>
+      </div>`;
+    }
+    return `<div class="tile ${cls}" ${attrs}>${check}
+      <div class="thumb" data-kind="${e.kind}">${media(e)}</div>
       <div class="name">${esc(e.name)}</div>
-    </div>`).join('');
+    </div>`;
+  }).join('');
   box.querySelectorAll('[data-src]').forEach((el) => dbxLazy.observe(el));
 }
 
@@ -685,7 +700,7 @@ async function uploadSelected() {
 // Files dragged in from Windows Explorer (or the macOS Finder).
 function onExternalDrop(x, y, paths) {
   $('dropboxPanel').classList.remove('dragging');
-  const folder = document.elementFromPoint(x, y)?.closest('#dbxFiles .tile.folder');
+  const folder = document.elementFromPoint(x, y)?.closest('#dbxFiles .folder[data-path]');
   enqueue(paths || [], folder ? folder.dataset.path : state.dbxPath);
 }
 
@@ -719,7 +734,7 @@ function wireInternalDrag() {
     ev.preventDefault();
     ev.dataTransfer.dropEffect = 'copy';
     right.querySelectorAll('.drop-hover').forEach((t) => t.classList.remove('drop-hover'));
-    const folder = ev.target.closest('.tile.folder');
+    const folder = ev.target.closest('#dbxFiles .folder[data-path]');
     if (folder) folder.classList.add('drop-hover');
     $('dropDest').textContent = folder ? folder.querySelector('.name').textContent : (state.dbxPath.split('/').pop() || 'Dropbox');
   });
@@ -730,7 +745,7 @@ function wireInternalDrag() {
     right.querySelectorAll('.drop-hover').forEach((t) => t.classList.remove('drop-hover'));
     if (!data) return;
     ev.preventDefault();
-    const folder = ev.target.closest('.tile.folder');
+    const folder = ev.target.closest('#dbxFiles .folder[data-path]');
     enqueue(JSON.parse(data), folder ? folder.dataset.path : state.dbxPath).then(() => selectAll(false));
   });
 }
@@ -1016,6 +1031,15 @@ function wireQueueResize() {
 function setViewButtons() {
   $('viewGrid').classList.toggle('active', state.view === 'grid');
   $('viewList').classList.toggle('active', state.view === 'list');
+  $('dbxViewGrid').classList.toggle('active', state.dbxView === 'grid');
+  $('dbxViewList').classList.toggle('active', state.dbxView === 'list');
+}
+
+function setDbxView(mode) {
+  state.dbxView = mode;
+  setViewButtons();
+  if (state.dbx) renderDropbox();
+  api().SetDropboxViewMode(mode);
 }
 
 function fillLanguageSelects() {
@@ -1093,6 +1117,8 @@ function wireUI() {
   $('localRefresh').onclick = () => state.local && loadLocal(state.local.path);
   $('viewGrid').onclick = () => { state.view = 'grid'; setViewButtons(); renderLocal(); api().SetViewMode('grid'); };
   $('viewList').onclick = () => { state.view = 'list'; setViewButtons(); renderLocal(); api().SetViewMode('list'); };
+  $('dbxViewGrid').onclick = () => setDbxView('grid');
+  $('dbxViewList').onclick = () => setDbxView('list');
   $('selectAll').onchange = (e) => selectAll(e.target.checked);
   $('clearSel').onclick = () => selectAll(false);
   $('localFiles').addEventListener('click', onLocalClick);

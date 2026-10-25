@@ -179,6 +179,7 @@ type State struct {
 	AccountEmail string `json:"accountEmail"`
 	Workers      int    `json:"workers"`
 	ViewMode     string `json:"viewMode"`
+	DbxViewMode  string `json:"dbxViewMode"`
 	LastLocal    string `json:"lastLocal"`
 	LastDropbox  string `json:"lastDropbox"`
 	Version      string `json:"version"`
@@ -196,6 +197,7 @@ func (a *App) GetState() State {
 		AccountEmail: c.AccountEmail,
 		Workers:      c.Workers,
 		ViewMode:     c.ViewMode,
+		DbxViewMode:  c.DbxViewMode,
 		LastLocal:    c.LastLocal,
 		LastDropbox:  c.LastDropbox,
 		Version:      version,
@@ -610,6 +612,11 @@ func (a *App) MoveToTop(ids []int64)     { a.queue.MoveToTop(ids) }
 func (a *App) Move(id int64, delta int)  { a.queue.Move(id, delta) }
 func (a *App) SetViewMode(mode string) {
 	_ = a.cfg.Update(func(c *config.Config) { c.ViewMode = mode })
+}
+
+// SetDropboxViewMode remembers "grid" or "list" for the Dropbox panel.
+func (a *App) SetDropboxViewMode(mode string) {
+	_ = a.cfg.Update(func(c *config.Config) { c.DbxViewMode = mode })
 }
 func (a *App) SetWorkers(n int) {
 	a.queue.SetWorkers(n)

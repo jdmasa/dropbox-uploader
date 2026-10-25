@@ -21,6 +21,7 @@ type Config struct {
 	LastLocal   string `json:"lastLocal,omitempty"`
 	LastDropbox string `json:"lastDropbox,omitempty"`
 	ViewMode    string `json:"viewMode,omitempty"`
+	DbxViewMode string `json:"dbxViewMode,omitempty"`
 	WindowW     int    `json:"windowW,omitempty"`
 	WindowH     int    `json:"windowH,omitempty"`
 }
@@ -64,6 +65,9 @@ func Load() *Store {
 	}
 	if s.cfg.Lang == "" {
 		s.cfg.Lang = "ca"
+	}
+	if s.cfg.DbxViewMode == "" {
+		s.cfg.DbxViewMode = "grid"
 	}
 	if s.cfg.ViewMode == "" {
 		s.cfg.ViewMode = "grid"

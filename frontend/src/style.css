@@ -161,7 +161,7 @@ code { background: var(--bg); padding: 1px 6px; border-radius: 4px; user-select:
 #dbxFiles.files { display: grid; grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); grid-auto-rows: max-content; gap: 8px; align-content: start; }
 #dbxFiles .tile .name { font-size: 13px; }
 #dbxFiles .tile.folder .thumb .ico { width: 54px; height: 54px; }
-#dbxFiles .tile.drop-hover { border-color: var(--accent); background: var(--accent-soft); }
+#dbxFiles .drop-hover { border-color: var(--accent); background: var(--accent-soft); }
 
 .hint { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding: 7px 14px; border-top: 1px solid var(--line); font-size: 12.5px; color: var(--muted); background: #fafbfc; }
 
@@ -298,7 +298,7 @@ code { background: var(--bg); padding: 1px 6px; border-radius: 4px; user-select:
 .dbx-bar > .ico-wrap .ico { color: var(--accent); }
 .btn.icon.small { width: 30px; height: 30px; }
 #dbxFiles .tile.selected { border-color: var(--accent); background: var(--accent-soft); }
-#dbxFiles .tile.cut { opacity: .45; }
+#dbxFiles .cut { opacity: .45; }
 #dbxFiles .tile .sel { top: 5px; left: 5px; }
 .ctx-menu { position: fixed; z-index: 70; min-width: 220px; top: 0; right: auto; }
 .ctx-menu button { display: flex; align-items: center; gap: 10px; }
@@ -307,3 +307,9 @@ code { background: var(--bg); padding: 1px 6px; border-radius: 4px; user-select:
 .toast a { color: #9cc3ff; word-break: break-all; }
 #dbxFiles .tile .thumb { aspect-ratio: 16 / 10; }
 #dbxFiles .tile.folder .thumb .ico { width: 46px; height: 46px; }
+/* Dropbox panel list view */
+#dbxFiles.files.list { display: flex; flex-direction: column; gap: 0; padding: 4px 6px; }
+#dbxFiles.files.list > * { flex: none; }
+#dbxFiles .row { grid-template-columns: 24px 36px minmax(0, 1fr) 76px 104px; }
+#dbxFiles .row .sel { display: flex; }
+#dbxFiles .row.drop-hover { background: var(--accent-soft); border-color: var(--accent); }
