@@ -32,6 +32,7 @@
           <div class="menu-info" id="accountEmail"></div>
           <button id="openLogs" data-i18n="menu.openLogs"></button>
           <button id="disconnect" data-i18n="menu.disconnect"></button>
+          <div class="menu-info small muted" id="appVersion"></div>
         </div>
       </div>
     </div>
@@ -196,6 +197,23 @@
     <div class="dialog-buttons">
       <button class="btn" id="dialogCancel"></button>
       <button class="btn primary" id="dialogOk"></button>
+    </div>
+  </div>
+</div>
+
+<!-- Files that already exist in Dropbox with different content -->
+<div class="overlay" id="conflict" hidden>
+  <div class="dialog conflict">
+    <h3 id="conflictTitle"></h3>
+    <p id="conflictText"></p>
+    <ul class="conflict-list" id="conflictList"></ul>
+    <p class="small muted" data-i18n="conflict.history"></p>
+    <div class="dialog-buttons">
+      <button class="btn" id="conflictCancel" data-i18n="common.cancel"></button>
+      <span class="spacer"></span>
+      <button class="btn" id="conflictSkip" data-i18n="conflict.skip"></button>
+      <button class="btn" id="conflictKeep" data-i18n="conflict.keep"></button>
+      <button class="btn primary" id="conflictReplace" data-i18n="conflict.replace"></button>
     </div>
   </div>
 </div>

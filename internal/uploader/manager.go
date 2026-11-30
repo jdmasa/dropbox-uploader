@@ -182,7 +182,67 @@ func skipName(name string) bool {
 }
 
 // Enqueue adds files and folders (recursively, keeping their structure) under destFolder.
-func (m *Manager) Enqueue(paths []string, destFolder string) (int, error) {
+// onConflict (KeepBoth, Replace or SkipIt) says what to do with files whose name is
+// already taken in Dropbox by a file with different content.
+func (m *Manager) Enqueue(paths []string, destFolder string, onConflict string) (int, error) {
+	add, err := collect(paths, destFolder)
+	if err != nil {
+		return 0, err
+	}
+	if onConflict != Replace && onConflict != SkipIt {
+		onConflict = KeepBoth
+	}
+	for _, it := range add {
+		it.OnConflict = onConflict
+	}
+
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	pending := map[string]bool{}
+	for _, it := range m.items {
+		if it.Status == Queued || it.Status.active() {
+			pending[it.Local+"\x00"+strings.ToLower(it.Dest)] = true
+		}
+	}
+	n := 0
+	for _, it := range add {
+		key := it.Local + "\x00" + strings.ToLower(it.Dest)
+		if pending[key] {
+			continue
+		}
+		pending[key] = true
+		m.nextID++
+		it.ID = m.nextID
+		m.items = append(m.items, it)
+		m.byID[it.ID] = it
+		m.dirty[it.ID] = true
+		n++
+	}
+	m.orderChanged = true
+	m.saveDirty = true
+	m.cond.Broadcast()
+	return n, nil
+}
+
+// Target is a local file and the Dropbox path it would be uploaded to.
+type Target struct {
+	Local string
+	Dest  string
+	Size  int64
+}
+
+// Targets lists the files Enqueue would add, without adding them.
+func Targets(paths []string, destFolder string) ([]Target, error) {
+	items, err := collect(paths, destFolder)
+	out := make([]Target, len(items))
+	for i, it := range items {
+		out[i] = Target{Local: it.Local, Dest: it.Dest, Size: it.Size}
+	}
+	return out, err
+}
+
+// collect walks files and folders (recursively, keeping their structure) into new items under destFolder.
+func collect(paths []string, destFolder string) ([]*Item, error) {
 	if destFolder == "" {
 		destFolder = "/"
 	}
@@ -193,7 +253,7 @@ func (m *Manager) Enqueue(paths []string, destFolder string) (int, error) {
 	for _, p := range paths {
 		info, err := os.Stat(p)
 		if err != nil {
-			return 0, err
+			return nil, err
 		}
 		if !info.IsDir() {
 			newItem(p, path.Join(destFolder, info.Name()), info)
@@ -225,36 +285,11 @@ func (m *Manager) Enqueue(paths []string, destFolder string) (int, error) {
 			return nil
 		})
 		if err != nil {
-			return 0, err
+			return nil, err
 		}
 	}
 
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	pending := map[string]bool{}
-	for _, it := range m.items {
-		if it.Status == Queued || it.Status.active() {
-			pending[it.Local+"\x00"+strings.ToLower(it.Dest)] = true
-		}
-	}
-	n := 0
-	for _, it := range add {
-		key := it.Local + "\x00" + strings.ToLower(it.Dest)
-		if pending[key] {
-			continue
-		}
-		pending[key] = true
-		m.nextID++
-		it.ID = m.nextID
-		m.items = append(m.items, it)
-		m.byID[it.ID] = it
-		m.dirty[it.ID] = true
-		n++
-	}
-	m.orderChanged = true
-	m.saveDirty = true
-	m.cond.Broadcast()
-	return n, nil
+	return add, nil
 }
 
 func (m *Manager) Pause() {
@@ -522,6 +557,9 @@ func (m *Manager) process(ctx context.Context, it *Item) (bool, error) {
 		it.resetSession()
 	}
 	resuming := it.SessionID != ""
+	if !resuming {
+		it.Note = ""
+	}
 	m.mu.Unlock()
 
 	if !resuming {
@@ -529,18 +567,30 @@ func (m *Manager) process(ctx context.Context, it *Item) (bool, error) {
 		if err != nil {
 			return false, err
 		}
-		if meta != nil && !meta.IsFolder() && meta.Size == it.Size {
-			h, err := dbx.FileContentHash(it.Local)
-			if err != nil {
-				return false, err
+		if meta != nil && !meta.IsFolder() {
+			same := false
+			if meta.Size == it.Size {
+				h, err := dbx.FileContentHash(it.Local)
+				if err != nil {
+					return false, err
+				}
+				same = h == meta.ContentHash
 			}
-			if h == meta.ContentHash {
-				m.mu.Lock()
+			m.mu.Lock()
+			skip := same || it.OnConflict == SkipIt
+			if skip {
 				it.Status = Skipped
 				it.Sent = it.Size
 				it.ResultPath = meta.PathDisplay
+				if !same {
+					it.Note = NoteKept
+				}
 				m.run.Skipped++
-				m.mu.Unlock()
+			} else if it.OnConflict == Replace {
+				it.Note = NoteReplaced
+			}
+			m.mu.Unlock()
+			if skip {
 				return false, nil
 			}
 		}
@@ -740,7 +790,7 @@ func (m *Manager) flush(batch []*Item) {
 	for i, it := range batch {
 		entries[i] = dbx.FinishEntry{
 			Cursor: dbx.Cursor{SessionID: it.SessionID, Offset: it.Offset},
-			Commit: dbx.Commit{Path: it.Dest, ClientModified: it.ModTime},
+			Commit: dbx.Commit{Path: it.Dest, ClientModified: it.ModTime, Overwrite: it.OnConflict == Replace, NoRename: it.OnConflict == SkipIt},
 		}
 	}
 	m.mu.Unlock()
@@ -780,6 +830,13 @@ func (m *Manager) flush(batch []*Item) {
 			continue
 		}
 		switch {
+		case it.OnConflict == SkipIt && strings.Contains(r.Err.Error(), "conflict"):
+			// A different file appeared at the destination while this one was uploading.
+			it.Status = Skipped
+			it.Sent = it.Size
+			it.Note = NoteKept
+			it.resetSession()
+			m.run.Skipped++
 		case dbx.Retryable(r.Err) && m.retries[it.ID] < 5:
 			m.retries[it.ID]++
 			again = append(again, it)

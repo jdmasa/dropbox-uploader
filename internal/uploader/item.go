@@ -23,6 +23,19 @@ const (
 	Failed    Status = "failed"
 )
 
+// What to do when a different file with the same name is already in Dropbox.
+const (
+	KeepBoth = ""        // upload under a new name ("budget (1).xlsx"), as Dropbox does by default
+	Replace  = "replace" // replace the file in Dropbox (it keeps the old one in its version history)
+	SkipIt   = "skip"    // leave the file in Dropbox alone and do not upload
+)
+
+// Notes explaining how a finished item ended.
+const (
+	NoteReplaced = "replaced" // a different file was replaced
+	NoteKept     = "kept"     // not uploaded: a different file was kept (SkipIt)
+)
+
 func (s Status) active() bool { return s == Checking || s == Uploading || s == Finishing }
 
 // Item is one file in the upload queue. Exported fields are sent to the UI and saved to disk.
@@ -39,6 +52,8 @@ type Item struct {
 	Speed      float64 `json:"speed"` // bytes/s, only while uploading
 	Error      string  `json:"error,omitempty"`
 	ResultPath string  `json:"resultPath,omitempty"`
+	OnConflict string  `json:"onConflict,omitempty"` // KeepBoth, Replace or SkipIt
+	Note       string  `json:"note,omitempty"`       // NoteReplaced or NoteKept
 
 	// Upload session state for resuming.
 	SessionID      string    `json:"sessionId,omitempty"`

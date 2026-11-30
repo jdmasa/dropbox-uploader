@@ -254,6 +254,13 @@ code { background: var(--bg); padding: 1px 6px; border-radius: 4px; user-select:
 .dialog h3 { margin: 0 0 10px; font-size: 19px; }
 .dialog p { margin: 0 0 16px; line-height: 1.45; }
 .dialog-buttons { display: flex; justify-content: flex-end; gap: 10px; margin-top: 8px; }
+.dialog-buttons .spacer { flex: 1; }
+.dialog.conflict { width: min(600px, 94vw); }
+.conflict-list { list-style: none; margin: 0 0 12px; padding: 0; max-height: 220px; overflow: auto; border: 1px solid var(--line); border-radius: 8px; }
+.conflict-list li { padding: 8px 12px; border-top: 1px solid var(--line); line-height: 1.35; }
+.conflict-list li:first-child { border-top: 0; }
+.conflict-list .cname { font-weight: 600; overflow-wrap: anywhere; }
+.conflict-list .cinfo { font-size: 12.5px; color: var(--muted); }
 .input { width: 100%; height: 40px; border-radius: 8px; border: 1px solid var(--line-strong); padding: 0 12px; margin-bottom: 14px; user-select: text; -webkit-user-select: text; }
 .input:focus { outline: 2px solid var(--accent-soft); border-color: var(--accent); }
 

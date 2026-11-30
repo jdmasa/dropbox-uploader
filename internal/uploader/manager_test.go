@@ -105,7 +105,11 @@ func (f *fakeDropbox) FinishBatch(ctx context.Context, entries []dbx.FinishEntry
 			continue
 		}
 		p := e.Commit.Path
-		if _, exists := f.files[p]; exists {
+		if _, exists := f.files[p]; exists && !e.Commit.Overwrite {
+			if e.Commit.NoRename {
+				res[i].Err = &dbx.APIError{Status: 409, Summary: "path/conflict/file"}
+				continue
+			}
 			p = p + " (1)"
 		}
 		f.files[p] = s.data
@@ -166,7 +170,7 @@ func TestUploadFolderKeepsStructure(t *testing.T) {
 	m := New(fake, Options{Workers: 3})
 	m.Start()
 	defer m.Close()
-	n, err := m.Enqueue([]string{root}, "/Photos")
+	n, err := m.Enqueue([]string{root}, "/Photos", KeepBoth)
 	if err != nil || n != 4 {
 		t.Fatalf("enqueued %d, err %v", n, err)
 	}
@@ -203,7 +207,7 @@ func TestDuplicateIsSkipped(t *testing.T) {
 	m := New(fake, Options{})
 	m.Start()
 	defer m.Close()
-	m.Enqueue([]string{p, other}, "/")
+	m.Enqueue([]string{p, other}, "/", KeepBoth)
 	waitIdle(t, m)
 	s := m.Snapshot().Summary
 	if s.Skipped != 1 || s.Done != 1 {
@@ -223,7 +227,7 @@ func TestIncorrectOffsetRecovers(t *testing.T) {
 	m := New(fake, Options{})
 	m.Start()
 	defer m.Close()
-	m.Enqueue([]string{p}, "/V")
+	m.Enqueue([]string{p}, "/V", KeepBoth)
 	waitIdle(t, m)
 	orig, _ := os.ReadFile(p)
 	if !bytes.Equal(fake.files["/V/video.mov"], orig) {
@@ -243,7 +247,7 @@ func TestQueueSurvivesRestartAndResumes(t *testing.T) {
 	fake.AppendSession(context.Background(), dbx.Cursor{SessionID: sid, Offset: 1000}, mustRead(t, p)[1000:2000], false, nil)
 	m1 := New(fake, Options{StatePath: state})
 	m1.Pause()
-	m1.Enqueue([]string{p}, "/")
+	m1.Enqueue([]string{p}, "/", KeepBoth)
 	m1.mu.Lock()
 	it := m1.items[0]
 	it.SessionID, it.Offset, it.SessionStarted = sid, 2000, time.Now()
@@ -282,7 +286,7 @@ func TestFailedThenRetry(t *testing.T) {
 	m := New(fake, Options{})
 	m.Start()
 	defer m.Close()
-	m.Enqueue([]string{p}, "/")
+	m.Enqueue([]string{p}, "/", KeepBoth)
 	waitIdle(t, m)
 	if s := m.Snapshot().Summary; s.Failed != 1 {
 		t.Fatalf("expected failure, got %+v", s)
@@ -297,6 +301,54 @@ func TestFailedThenRetry(t *testing.T) {
 	}
 }
 
+func TestConflictReplaceAndSkip(t *testing.T) {
+	setFast(t)
+	for _, tc := range []struct {
+		policy, note string
+		wantDropbox  string // content of /budget.xlsx afterwards: "new" or "old"
+		done, skip   int
+	}{
+		{Replace, NoteReplaced, "new", 2, 1},
+		{SkipIt, NoteKept, "old", 0, 3},
+	} {
+		t.Run(tc.policy, func(t *testing.T) {
+			dir := t.TempDir()
+			xls := writeFile(t, dir, "budget.xlsx", 2500)
+			same := writeFile(t, dir, "photo.jpg", 1200)
+			fresh := writeFile(t, dir, "sameSize.jpg", 1200)
+			fake := newFake()
+			fake.files["/budget.xlsx"] = []byte("old")
+			fake.files["/photo.jpg"] = mustRead(t, same)     // identical: always skipped
+			fake.files["/sameSize.jpg"] = make([]byte, 1200) // same size, different content
+			m := New(fake, Options{})
+			m.Start()
+			defer m.Close()
+			m.Enqueue([]string{xls, same, fresh}, "/", tc.policy)
+			waitIdle(t, m)
+			s := m.Snapshot()
+			if s.Summary.Done != tc.done || s.Summary.Skipped != tc.skip {
+				t.Fatalf("summary %+v", s.Summary)
+			}
+			got := "old"
+			if bytes.Equal(fake.files["/budget.xlsx"], mustRead(t, xls)) {
+				got = "new"
+			}
+			if got != tc.wantDropbox || len(fake.files) != 3 {
+				t.Fatalf("dropbox has %s budget, files %v", got, keys(fake.files))
+			}
+			for _, it := range s.Items {
+				want := tc.note
+				if it.Name == "photo.jpg" {
+					want = ""
+				}
+				if it.Note != want {
+					t.Fatalf("%s: note %q, want %q", it.Name, it.Note, want)
+				}
+			}
+		})
+	}
+}
+
 func TestMoveToTopAndRemove(t *testing.T) {
 	m := New(newFake(), Options{})
 	dir := t.TempDir()
@@ -304,7 +356,7 @@ func TestMoveToTopAndRemove(t *testing.T) {
 	for i := 0; i < 4; i++ {
 		paths = append(paths, writeFile(t, dir, fmt.Sprintf("f%d", i), 1))
 	}
-	m.Enqueue(paths, "/")
+	m.Enqueue(paths, "/", KeepBoth)
 	m.MoveToTop([]int64{3})
 	m.Move(1, 1)
 	m.Remove([]int64{4})

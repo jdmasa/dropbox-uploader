@@ -8,6 +8,20 @@ export const LANGS = [
 ];
 
 const ca = {
+  'conflict.title_one': 'Aquest fitxer ja és a Dropbox',
+  'conflict.title_other': 'Aquests {n} fitxers ja són a Dropbox',
+  'conflict.text_one': 'A {folder} ja hi ha un fitxer amb aquest nom, però amb un contingut diferent. Què vols fer?',
+  'conflict.text_other': 'A {folder} ja hi ha fitxers amb aquests noms, però amb un contingut diferent. Què vols fer?',
+  'conflict.info': 'El teu: {yours} · A Dropbox: {theirs}, del {date}',
+  'conflict.more': '… i {n} més',
+  'conflict.history': 'Si substitueixes un fitxer, Dropbox en guarda la versió anterior al seu historial de versions durant un temps, per si la necessites.',
+  'conflict.replace': 'Substitueix',
+  'conflict.keep': 'Conserva els dos',
+  'conflict.skip': 'No pugis',
+  'status.replaced': 'Substituït a Dropbox',
+  'status.kept': 'No pujat: ja n’hi havia un',
+  'status.renamed': 'Pujat com a «{name}»',
+  'menu.version': 'Versió {v}',
   'app.uploadAtOnce': 'Pujades alhora',
   'app.uploadAtOnceTitle': 'Quants fitxers es pugen al mateix temps',
   'app.language': 'Idioma',
@@ -222,6 +236,20 @@ const ca = {
 };
 
 const es = {
+  'conflict.title_one': 'Este archivo ya está en Dropbox',
+  'conflict.title_other': 'Estos {n} archivos ya están en Dropbox',
+  'conflict.text_one': 'En {folder} ya hay un archivo con este nombre, pero con un contenido distinto. ¿Qué quieres hacer?',
+  'conflict.text_other': 'En {folder} ya hay archivos con estos nombres, pero con un contenido distinto. ¿Qué quieres hacer?',
+  'conflict.info': 'El tuyo: {yours} · En Dropbox: {theirs}, del {date}',
+  'conflict.more': '… y {n} más',
+  'conflict.history': 'Si sustituyes un archivo, Dropbox guarda la versión anterior en su historial de versiones durante un tiempo, por si la necesitas.',
+  'conflict.replace': 'Sustituir',
+  'conflict.keep': 'Conservar los dos',
+  'conflict.skip': 'No subir',
+  'status.replaced': 'Sustituido en Dropbox',
+  'status.kept': 'No subido: ya había uno',
+  'status.renamed': 'Subido como «{name}»',
+  'menu.version': 'Versión {v}',
   'app.uploadAtOnce': 'Subidas a la vez',
   'app.uploadAtOnceTitle': 'Cuántos archivos se suben al mismo tiempo',
   'app.language': 'Idioma',
@@ -436,6 +464,20 @@ const es = {
 };
 
 const en = {
+  'conflict.title_one': 'This file is already in Dropbox',
+  'conflict.title_other': 'These {n} files are already in Dropbox',
+  'conflict.text_one': '{folder} already has a file with this name, but with different content. What would you like to do?',
+  'conflict.text_other': '{folder} already has files with these names, but with different content. What would you like to do?',
+  'conflict.info': 'Yours: {yours} · In Dropbox: {theirs}, from {date}',
+  'conflict.more': '… and {n} more',
+  'conflict.history': 'If you replace a file, Dropbox keeps the previous version in its version history for a while, in case you need it.',
+  'conflict.replace': 'Replace',
+  'conflict.keep': 'Keep both',
+  'conflict.skip': 'Don’t upload',
+  'status.replaced': 'Replaced in Dropbox',
+  'status.kept': 'Not uploaded: one was already there',
+  'status.renamed': 'Uploaded as “{name}”',
+  'menu.version': 'Version {v}',
   'app.uploadAtOnce': 'Upload at once',
   'app.uploadAtOnceTitle': 'How many files upload at the same time',
   'app.language': 'Language',

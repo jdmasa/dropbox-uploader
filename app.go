@@ -588,11 +588,82 @@ func escapePath(p string) string {
 
 // ---- Queue ----
 
-func (a *App) Enqueue(paths []string, dest string) (int, error) {
+// Conflict is a file about to be uploaded whose name is already taken in Dropbox
+// by a file of a different size (so certainly different content).
+type Conflict struct {
+	Name         string    `json:"name"`
+	Dest         string    `json:"dest"`
+	Size         int64     `json:"size"`
+	ExistingSize int64     `json:"existingSize"`
+	Modified     time.Time `json:"modified"` // when the Dropbox copy was last changed
+}
+
+// FindConflicts lists the files in paths that would clash with a different file
+// already in Dropbox, so the user can choose to replace, keep both or skip them.
+// Same-size files are left to the upload itself, which compares content hashes and
+// skips identical ones. Problems reading Dropbox are logged and ignored: the upload
+// still handles name clashes safely (by keeping both).
+func (a *App) FindConflicts(paths []string, dest string) ([]Conflict, error) {
+	c := a.dropbox()
+	if c == nil {
+		return nil, dbx.ErrNotLoggedIn
+	}
+	targets, err := uploader.Targets(paths, dest)
+	if err != nil {
+		return nil, friendlyLocalError(err)
+	}
+	byFolder := map[string][]uploader.Target{}
+	var folders []string
+	for _, t := range targets {
+		f := strings.ToLower(path.Dir(t.Dest))
+		if _, ok := byFolder[f]; !ok {
+			folders = append(folders, f)
+		}
+		byFolder[f] = append(byFolder[f], t)
+	}
+	// Parents first, so that folders inside a missing folder are not looked up.
+	sort.Slice(folders, func(i, j int) bool { return strings.Count(folders[i], "/") < strings.Count(folders[j], "/") })
+	ctx, cancel := context.WithTimeout(a.ctx, time.Minute)
+	defer cancel()
+	missing := map[string]bool{}
+	var out []Conflict
+	for _, f := range folders {
+		if missing[path.Dir(f)] {
+			missing[f] = true
+			continue
+		}
+		entries, err := c.ListFolder(ctx, f)
+		if err != nil {
+			var ae *dbx.APIError
+			if errors.As(err, &ae) && strings.Contains(ae.Summary, "not_found") {
+				missing[f] = true
+			} else {
+				log.Printf("conflict check %s: %v", f, err)
+			}
+			continue
+		}
+		existing := map[string]dbx.Entry{}
+		for _, e := range entries {
+			if e.Tag == "file" {
+				existing[strings.ToLower(e.Name)] = e
+			}
+		}
+		for _, t := range byFolder[f] {
+			if e, ok := existing[strings.ToLower(path.Base(t.Dest))]; ok && e.Size != t.Size {
+				out = append(out, Conflict{Name: path.Base(t.Dest), Dest: t.Dest, Size: t.Size, ExistingSize: e.Size, Modified: e.ServerModified})
+			}
+		}
+	}
+	return out, nil
+}
+
+// Enqueue adds files and folders to the upload list. onConflict is "replace", "skip"
+// or "" (keep both) for files whose name is taken in Dropbox by a different file.
+func (a *App) Enqueue(paths []string, dest string, onConflict string) (int, error) {
 	if a.dropbox() == nil {
 		return 0, dbx.ErrNotLoggedIn
 	}
-	n, err := a.queue.Enqueue(paths, dest)
+	n, err := a.queue.Enqueue(paths, dest, onConflict)
 	if err != nil {
 		return n, friendlyLocalError(err)
 	}

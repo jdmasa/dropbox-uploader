@@ -154,6 +154,10 @@ func SessionGone(err error) bool {
 type Commit struct {
 	Path           string    `json:"path"`
 	ClientModified time.Time `json:"-"`
+	// What to do when a different file already exists at Path. By default Dropbox
+	// keeps both and renames the new one ("photo (1).jpg").
+	Overwrite bool `json:"-"` // replace the existing file (Dropbox keeps the old one in its version history)
+	NoRename  bool `json:"-"` // fail with a path/conflict error instead of renaming
 }
 
 type FinishEntry struct {
@@ -168,7 +172,7 @@ type FinishResult struct {
 
 // FinishBatch commits up to 1000 closed upload sessions in one call, which avoids the
 // "too_many_write_operations" lock contention of finishing files one at a time.
-// Name clashes are auto-renamed ("photo (1).jpg").
+// Name clashes follow each Commit's Overwrite/NoRename (renamed to "photo (1).jpg" by default).
 func (c *Client) FinishBatch(ctx context.Context, entries []FinishEntry) ([]FinishResult, error) {
 	type commitInfo struct {
 		Path           string `json:"path"`
@@ -184,7 +188,10 @@ func (c *Client) FinishBatch(ctx context.Context, entries []FinishEntry) ([]Fini
 		Entries []entry `json:"entries"`
 	}{}
 	for _, e := range entries {
-		ci := commitInfo{Path: e.Commit.Path, Mode: "add", Autorename: true}
+		ci := commitInfo{Path: e.Commit.Path, Mode: "add", Autorename: !e.Commit.NoRename}
+		if e.Commit.Overwrite {
+			ci.Mode, ci.Autorename = "overwrite", false
+		}
 		if !e.Commit.ClientModified.IsZero() {
 			ci.ClientModified = e.Commit.ClientModified.UTC().Truncate(time.Second).Format("2006-01-02T15:04:05Z")
 		}

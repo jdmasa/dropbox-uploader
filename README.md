@@ -36,7 +36,8 @@ This app does it differently:
   - Retries back off exponentially and respect Dropbox's `Retry-After` header.
   - Wrong-offset errors are corrected automatically, and the file's original date is kept.
   - Reading from a disk that stalls or briefly disconnects (external drives) is retried for about two minutes, reopening the file each time.
-- Duplicates are detected with Dropbox's content hash. Name clashes with different content are renamed ("photo (1).jpg").
+- Duplicates are detected with Dropbox's content hash and skipped.
+- If a file with the same name but different content is already in the Dropbox folder (for example an updated spreadsheet), the app asks before uploading: **Replace** it (Dropbox keeps the old one in its version history), **Keep both** (the new one is saved as "budget (1).xlsx"), or **Don't upload**. The upload list then says "Replaced in Dropbox", "Uploaded as …" or "Not uploaded".
 - The queue is saved to disk (`%LOCALAPPDATA%\DropboxUploader\queue.json`) and survives restarts.
 - The PC is kept awake while uploading, and a Windows notification appears when everything is done.
 - Closing the window during uploads asks for confirmation. Only one copy of the app runs at a time.

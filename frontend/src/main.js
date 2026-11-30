@@ -218,6 +218,7 @@ function renderUpdate() {
 function updateAccount() {
   const a = state.app;
   $('accountName').textContent = a.connected ? (a.accountName || t('account.connected')) : t('account.notConnected');
+  $('appVersion').textContent = t('menu.version', { v: a.version });
   $('accountEmail').textContent = a.connected ? t('account.connectedAs', { name: a.accountName + (a.accountEmail ? ` (${a.accountEmail})` : '') }) : t('account.notConnected');
   updateUploadButton();
 }
@@ -678,7 +679,14 @@ async function enqueue(paths, dest) {
   state.uploading = true;
   updateUploadButton();
   try {
-    const n = await api().Enqueue(paths, dest);
+    // Files whose name is already taken in Dropbox by a different file: ask first.
+    let onConflict = '';
+    const conflicts = await api().FindConflicts(paths, dest).catch(() => null);
+    if (conflicts?.length) {
+      onConflict = await conflictDialog(conflicts, dest);
+      if (onConflict === null) return;
+    }
+    const n = await api().Enqueue(paths, dest, onConflict);
     if (n === 0) toast(t('toast.alreadyQueued'));
     else toast(tn('toast.added', n), 'ok');
     expandQueue();
@@ -689,6 +697,33 @@ async function enqueue(paths, dest) {
     state.uploading = false;
     updateUploadButton();
   }
+}
+
+// Resolves to 'replace', 'skip', '' (keep both) or null (cancel).
+function conflictDialog(list, dest) {
+  return new Promise((resolve) => {
+    const n = list.length;
+    $('conflictTitle').textContent = tn('conflict.title', n);
+    $('conflictText').textContent = tn('conflict.text', n, { folder: dest || 'Dropbox' });
+    const shown = list.slice(0, 200);
+    $('conflictList').innerHTML = shown.map((c) => `<li><div class="cname">${esc(c.name)}</div>` +
+      `<div class="cinfo">${esc(t('conflict.info', { yours: fmtBytes(c.size), theirs: fmtBytes(c.existingSize), date: fmtDate(c.modified) }))}</div></li>`).join('') +
+      (n > shown.length ? `<li class="cinfo">${esc(t('conflict.more', { n: n - shown.length }))}</li>` : '');
+    $('conflict').hidden = false;
+    $('conflictReplace').focus();
+    const done = (v) => {
+      $('conflict').hidden = true;
+      for (const id of ['conflictReplace', 'conflictKeep', 'conflictSkip', 'conflictCancel']) $(id).onclick = null;
+      document.removeEventListener('keydown', onKey, true);
+      resolve(v);
+    };
+    const onKey = (e) => { if (e.key === 'Escape') { e.stopPropagation(); done(null); } };
+    document.addEventListener('keydown', onKey, true);
+    $('conflictReplace').onclick = () => done('replace');
+    $('conflictKeep').onclick = () => done('');
+    $('conflictSkip').onclick = () => done('skip');
+    $('conflictCancel').onclick = () => done(null);
+  });
 }
 
 async function uploadSelected() {
@@ -895,8 +930,20 @@ const STATUS_VIEW = {
   failed: ['bad', 'alert'],
 };
 
+// Explains how a finished upload ended when it was not a plain upload.
+function statusText(it, label) {
+  if (it.status === 'failed' && it.error) return tErr(it.error);
+  if (it.status === 'skipped' && it.note === 'kept') return t('status.kept');
+  if (it.status === 'done' && it.note === 'replaced') return t('status.replaced');
+  if (it.status === 'done' && it.resultPath) {
+    const name = it.resultPath.substring(it.resultPath.lastIndexOf('/') + 1);
+    if (name.toLowerCase() !== it.name.toLowerCase()) return t('status.renamed', { name });
+  }
+  return label;
+}
+
 function updateRow(el, it) {
-  const key = `${it.status}|${it.sent}|${Math.round(it.speed)}|${it.error}|${it.resultPath}`;
+  const key = `${it.status}|${it.sent}|${Math.round(it.speed)}|${it.error}|${it.resultPath}|${it.note}`;
   if (el._key === key) return;
   el._key = key;
   const dest = it.resultPath || it.dest;
@@ -912,7 +959,7 @@ function updateRow(el, it) {
   const label = t(`status.${it.status}`);
   const st = el.querySelector('.qstatus');
   st.className = `qstatus ${cls}`;
-  const text = it.status === 'failed' && it.error ? tErr(it.error) : label;
+  const text = statusText(it, label);
   st.innerHTML = (ic ? icon(ic) : '') + `<span>${esc(text)}</span>`;
   st.title = text;
   const acts = [];
