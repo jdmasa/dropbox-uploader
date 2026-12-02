@@ -27,6 +27,11 @@ func (c *Client) CurrentAccount(ctx context.Context) (*Account, error) {
 	return &Account{Name: out.Name.DisplayName, Email: out.Email}, nil
 }
 
+// RevokeToken signs this app out of Dropbox: the refresh token stops working.
+func (c *Client) RevokeToken(ctx context.Context) error {
+	return c.rpc(ctx, "auth/token/revoke", nil, nil)
+}
+
 // Entry is a file or folder in Dropbox.
 type Entry struct {
 	Tag            string    `json:".tag"` // "file" | "folder" | "deleted"

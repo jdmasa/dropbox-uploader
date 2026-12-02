@@ -15,6 +15,9 @@ type Config struct {
 	RefreshToken string `json:"refreshToken,omitempty"`
 	AccountName  string `json:"accountName,omitempty"`
 	AccountEmail string `json:"accountEmail,omitempty"`
+	// Set by "Disconnect": the next sign-in asks for the Dropbox password again even
+	// if the browser is still signed in to dropbox.com.
+	ForceLogin bool `json:"forceLogin,omitempty"`
 
 	Lang        string `json:"lang,omitempty"`
 	Workers     int    `json:"workers"`

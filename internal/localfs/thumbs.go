@@ -92,7 +92,14 @@ func (t *Thumbnailer) render(path string) (image.Image, error) {
 	return imaging.Fit(img, thumbSize, thumbSize, imaging.Linear), nil
 }
 
-func exifThumb(path string) image.Image {
+func exifThumb(path string) (img image.Image) {
+	// goexif panics on some malformed EXIF blocks (thumbnail offsets past the end
+	// of the data); treat that as "no embedded preview".
+	defer func() {
+		if recover() != nil {
+			img = nil
+		}
+	}()
 	f, err := os.Open(path)
 	if err != nil {
 		return nil
@@ -106,7 +113,7 @@ func exifThumb(path string) image.Image {
 	if err != nil {
 		return nil
 	}
-	img, err := jpeg.Decode(bytes.NewReader(data))
+	img, err = jpeg.Decode(bytes.NewReader(data))
 	if err != nil || max(img.Bounds().Dx(), img.Bounds().Dy()) < 240 {
 		return nil
 	}

@@ -118,7 +118,7 @@ func postToken(ctx context.Context, hc *http.Client, form url.Values) (*tokenRes
 // Login runs the OAuth2 PKCE flow: it starts a temporary listener on localhost,
 // calls openURL with Dropbox's sign-in page and waits for the redirect.
 // It returns the refresh token.
-func Login(ctx context.Context, appKey, lang string, openURL func(string)) (string, error) {
+func Login(ctx context.Context, appKey, lang string, forceLogin bool, openURL func(string)) (string, error) {
 	verifier := randomString(64)
 	sum := sha256.Sum256([]byte(verifier))
 	challenge := base64.RawURLEncoding.EncodeToString(sum[:])
@@ -174,6 +174,9 @@ func Login(ctx context.Context, appKey, lang string, openURL func(string)) (stri
 		"token_access_type":     {"offline"},
 		"redirect_uri":          {RedirectURI},
 		"state":                 {state},
+	}
+	if forceLogin {
+		q.Set("force_reauthentication", "true")
 	}
 	openURL(authorizeURL + "?" + q.Encode())
 

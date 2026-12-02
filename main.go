@@ -40,7 +40,9 @@ func main() {
 	logPath := filepath.Join(config.DataDir(), "log.txt")
 	rotateLog(logPath)
 	if f, err := os.OpenFile(logPath, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600); err == nil {
-		log.SetOutput(io.MultiWriter(os.Stderr, f))
+		// The file goes first: a Windows GUI app has no valid stderr, and MultiWriter
+		// stops at the first writer that fails, which left log.txt empty.
+		log.SetOutput(io.MultiWriter(f, os.Stderr))
 		defer f.Close()
 	}
 	log.Printf("Dropbox Uploader %s starting", version)

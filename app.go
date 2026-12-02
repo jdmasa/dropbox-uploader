@@ -233,7 +233,7 @@ func (a *App) Connect() (State, error) {
 	a.mu.Lock()
 	a.cancelConnect = cancel
 	a.mu.Unlock()
-	refresh, err := dbx.Login(ctx, key, a.lang(), func(u string) { runtime.BrowserOpenURL(a.ctx, u) })
+	refresh, err := dbx.Login(ctx, key, a.lang(), a.cfg.Get().ForceLogin, func(u string) { runtime.BrowserOpenURL(a.ctx, u) })
 	if errors.Is(err, context.Canceled) {
 		return a.GetState(), errors.New("err.signinCancelled")
 	}
@@ -248,6 +248,7 @@ func (a *App) Connect() (State, error) {
 	}
 	if err := a.cfg.Update(func(c *config.Config) {
 		c.RefreshToken = refresh
+		c.ForceLogin = false
 		c.AccountName = acct.Name
 		c.AccountEmail = acct.Email
 	}); err != nil {
@@ -267,10 +268,20 @@ func (a *App) CancelConnect() {
 	}
 }
 
+// Disconnect signs out: the token is revoked at Dropbox and forgotten here, and
+// the next sign-in asks for the Dropbox password again.
 func (a *App) Disconnect() State {
 	a.queue.Pause()
+	if c := a.dropbox(); c != nil {
+		ctx, cancel := context.WithTimeout(a.ctx, 10*time.Second)
+		if err := c.RevokeToken(ctx); err != nil {
+			log.Printf("revoke token: %v", err) // offline: the token is still forgotten below
+		}
+		cancel()
+	}
 	_ = a.cfg.Update(func(c *config.Config) {
 		c.RefreshToken, c.AccountName, c.AccountEmail = "", "", ""
+		c.ForceLogin = true
 	})
 	a.setClient(nil)
 	return a.GetState()
