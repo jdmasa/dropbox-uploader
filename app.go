@@ -273,7 +273,7 @@ func (a *App) CancelConnect() {
 func (a *App) Disconnect() State {
 	a.queue.Pause()
 	if c := a.dropbox(); c != nil {
-		ctx, cancel := context.WithTimeout(a.ctx, 10*time.Second)
+		ctx, cancel := context.WithTimeout(a.ctx, 4*time.Second)
 		if err := c.RevokeToken(ctx); err != nil {
 			log.Printf("revoke token: %v", err) // offline: the token is still forgotten below
 		}
@@ -332,7 +332,7 @@ func (a *App) ChooseFiles() ([]string, error) {
 		Title:            i18n.T(a.lang(), "pick.files"),
 		DefaultDirectory: a.cfg.Get().LastLocal,
 		Filters: []runtime.FileFilter{
-			{DisplayName: i18n.T(a.lang(), "filter.media"), Pattern: "*.jpg;*.jpeg;*.png;*.heic;*.gif;*.webp;*.mp4;*.mov;*.m4v;*.avi;*.mts;*.3gp"},
+			{DisplayName: i18n.T(a.lang(), "filter.media"), Pattern: localfs.PickerPattern()},
 			{DisplayName: i18n.T(a.lang(), "filter.all"), Pattern: "*.*"},
 		},
 	})

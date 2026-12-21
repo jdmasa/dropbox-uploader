@@ -26,6 +26,19 @@ var (
 	videoExt    = map[string]bool{".mp4": true, ".m4v": true, ".mov": true, ".webm": true, ".avi": true, ".mkv": true, ".3gp": true, ".mts": true, ".m2ts": true, ".wmv": true, ".mpg": true, ".mpeg": true}
 )
 
+// PickerPattern is the semicolon-separated "*.ext" list for the file picker's
+// "photos and videos" filter, built from the same tables as KindOf so the two never disagree.
+func PickerPattern() string {
+	var exts []string
+	for _, m := range []map[string]bool{imageExt, rawPhotoExt, videoExt} {
+		for e := range m {
+			exts = append(exts, "*"+e)
+		}
+	}
+	sort.Strings(exts)
+	return strings.Join(exts, ";")
+}
+
 // WorkerArg starts the program as a thumbnail helper process (see shellthumb_windows.go).
 const WorkerArg = "--thumbnail-worker"
 
