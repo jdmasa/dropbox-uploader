@@ -7,6 +7,7 @@ import (
 	"image/jpeg"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -70,3 +71,12 @@ func TestThumbnail(t *testing.T) {
 }
 
 func bytesReader(b []byte) *bytes.Reader { return bytes.NewReader(b) }
+
+func TestPickerPatternCoversVideos(t *testing.T) {
+	p := ";" + PickerPattern() + ";"
+	for _, e := range []string{"*.mpg", "*.mpeg", "*.avi", "*.mov", "*.mp4", "*.jpg", "*.heic", "*.mts"} {
+		if !strings.Contains(p, ";"+e+";") {
+			t.Errorf("picker pattern misses %s", e)
+		}
+	}
+}

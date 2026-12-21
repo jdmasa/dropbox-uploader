@@ -113,6 +113,9 @@ const localFile = (p) => `/local/file?p=${encodeURIComponent(p)}`;
 const dbxThumb = (p) => `/dropbox/thumb?p=${encodeURIComponent(p)}`;
 const KIND_ICON = { folder: 'folder', image: 'image', video: 'video', other: 'file' };
 const BROWSER_IMAGES = /\.(jpe?g|png|gif|webp|bmp)$/i;
+// Containers Chromium/WebView2 can play. Anything else (MPG, WMV, MTS...) must never be
+// handed to a <video> element: it reads far into multi-GB files and freezes the window.
+const BROWSER_VIDEOS = /\.(mp4|m4v|mov|webm|3gp)$/i;
 
 // Load images/videos only when they scroll into view.
 function makeLazy(root) {
@@ -134,7 +137,7 @@ function onMediaError(e) {
   if (el.tagName !== 'IMG' && el.tagName !== 'VIDEO') return;
   const box = el.parentElement;
   if (!box) return;
-  if (el.tagName === 'IMG' && box.dataset.kind === 'video' && box.dataset.path && !box.dataset.triedVideo) {
+  if (el.tagName === 'IMG' && box.dataset.kind === 'video' && box.dataset.path && !box.dataset.triedVideo && BROWSER_VIDEOS.test(box.dataset.path)) {
     box.dataset.triedVideo = '1';
     const v = document.createElement('video');
     v.muted = true; v.preload = 'metadata';
@@ -151,7 +154,7 @@ $('queueList').addEventListener('error', onMediaError, true);
 function mediaHTML(e, lazyAttr = 'data-src') {
   if (e.kind === 'folder') return icon('folder');
   if (e.thumb) return `<img ${lazyAttr}="${esc(localThumb(e.path))}" alt="">`;
-  if (e.kind === 'video') return `<video ${lazyAttr}="${esc(localFile(e.path))}#t=1" muted preload="metadata"></video>`;
+  if (e.kind === 'video' && BROWSER_VIDEOS.test(e.name)) return `<video ${lazyAttr}="${esc(localFile(e.path))}#t=1" muted preload="metadata"></video>`;
   return icon(KIND_ICON[e.kind] || 'file');
 }
 
@@ -260,10 +263,15 @@ async function connect() {
 
 // ---------- left panel: this computer ----------
 
+let placesBusy = false;
 async function loadPlaces() {
+  if (placesBusy) return;
+  placesBusy = true;
   try {
-    state.places = await api().Places();
-  } catch { state.places = []; }
+    const next = (await api().Places()) || [];
+    if (JSON.stringify(next) === JSON.stringify(state.places)) return;
+    state.places = next;
+  } catch { return; } finally { placesBusy = false; }
   renderPlaces();
 }
 
@@ -801,7 +809,9 @@ function showPreview() {
   const e = previewList[previewIdx];
   if (!e) return closePreview();
   const stage = $('previewStage');
-  if (e.kind === 'video') {
+  if (e.kind === 'video' && !BROWSER_VIDEOS.test(e.name)) {
+    stage.innerHTML = `<div class="noprev">${icon('video')}<p>${t('preview.videoUnsupported')}</p></div>`;
+  } else if (e.kind === 'video') {
     stage.innerHTML = `<video src="${esc(localFile(e.path))}" controls autoplay></video>`;
     stage.querySelector('video').onerror = () => {
       stage.innerHTML = `<div class="noprev">${icon('video')}<p>${t('preview.videoUnsupported')}</p></div>`;
@@ -1136,7 +1146,11 @@ function wireUI() {
   $('disconnect').onclick = async () => {
     const ok = await dialog({ title: t('dlg.disconnectTitle'), text: t('dlg.disconnectText'), okText: t('dlg.disconnect'), danger: true });
     if (!ok) return;
-    state.app = await api().Disconnect();
+    try {
+      state.app = await api().Disconnect();
+    } catch (err) { showError(err); return; }
+    state.dbx = null;
+    $('dbxFiles').innerHTML = '';
     showWelcome();
   };
   $('workers').onchange = (e) => api().SetWorkers(+e.target.value);
@@ -1161,7 +1175,10 @@ function wireUI() {
     if (ok) enqueue(files, state.dbxPath);
   };
   $('localUp').onclick = () => state.local?.parent && loadLocal(state.local.parent);
-  $('localRefresh').onclick = () => state.local && loadLocal(state.local.path);
+  $('localRefresh').onclick = () => { loadPlaces(); if (state.local) loadLocal(state.local.path); };
+  // Drives plugged in while the app is open: look again when the window gets focus and every few seconds.
+  window.addEventListener('focus', loadPlaces);
+  setInterval(() => { if (!document.hidden) loadPlaces(); }, 5000);
   $('viewGrid').onclick = () => { state.view = 'grid'; setViewButtons(); renderLocal(); api().SetViewMode('grid'); };
   $('viewList').onclick = () => { state.view = 'list'; setViewButtons(); renderLocal(); api().SetViewMode('list'); };
   $('dbxViewGrid').onclick = () => setDbxView('grid');
@@ -1238,6 +1255,7 @@ function wireUI() {
     }
     if (!$('dialog').hidden || e.target.tagName === 'INPUT') return;
     if (e.key === 'Escape') $('ctxMenu').hidden = true;
+    if (e.key === 'F5') { e.preventDefault(); $('localRefresh').click(); return; }
     if (state.focus === 'dbx' && state.dbx) {
       const ctrl = e.ctrlKey || e.metaKey;
       const k = e.key.toLowerCase();

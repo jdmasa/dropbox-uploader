@@ -19,8 +19,10 @@ Every tester report, in order, mapped to GitHub. Add a row for each new report (
 | 2026-11-30 | App sometimes closes (EXIF panic) | [#13](../../../issues/13) | #21 | v0.3.3 |
 | 2026-12-02 | `log.txt` empty, could not attach | [#14](../../../issues/14) | #21 | v0.3.3 |
 | 2026-12-02 | Disconnect then reopen: no password asked | [#15](../../../issues/15) | #21 | v0.3.3 |
+| 2026-12-21 | USB drives only appear after restart; .mpg missing from file picker and no thumbnail; disconnect reported not working | [#23](../../../issues/23) | (pending) | (pending) |
 
 ## Still to confirm with the tester
 
-- v0.3.3 on the folder of large `.mpg` videos (untested on Windows when released).
+- v0.3.3 on the folder of large `.mpg` videos (untested on Windows when released). Next report: `.mpg` no longer crashes but has no thumbnail (no MPEG-2 codec on Windows 10/11).
+- Whether "disconnect doesn't work" ([#23](../../../issues/23)) was a frozen window caused by `.mpg` previews; no code defect was found.
 - The tester was on v0.3.0 (no update check): they need the Setup installer link manually.
