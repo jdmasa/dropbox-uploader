@@ -33,9 +33,37 @@ func (c *Client) Relocate(ctx context.Context, items []Relocation, move bool) ([
 		op = "move"
 	}
 	arg := map[string]any{"entries": items, "autorename": true}
+	entries, err := c.runBatch(ctx, "files/"+op+"_batch_v2", "files/"+op+"_batch/check_v2", arg)
+	if err != nil {
+		return nil, err
+	}
+	return parseRelocationEntries(entries, len(items), "success")
+}
+
+// DeleteBatch deletes files and folders (a folder takes its contents with it).
+// Dropbox keeps them in the account's deleted-files area, so this is
+// recoverable from the website for a while. One result per path.
+func (c *Client) DeleteBatch(ctx context.Context, paths []string) ([]RelocationResult, error) {
+	type entry struct {
+		Path string `json:"path"`
+	}
+	list := make([]entry, len(paths))
+	for i, p := range paths {
+		list[i] = entry{p}
+	}
+	entries, err := c.runBatch(ctx, "files/delete_batch", "files/delete_batch/check", map[string]any{"entries": list})
+	if err != nil {
+		return nil, err
+	}
+	return parseRelocationEntries(entries, len(paths), "metadata")
+}
+
+// runBatch starts a Dropbox batch call and, if Dropbox answers with a
+// background job, polls it until done. It returns the per-item entries.
+func (c *Client) runBatch(ctx context.Context, start, check string, arg any) (json.RawMessage, error) {
 	var raw json.RawMessage
 	if err := Retry(ctx, 4, func() error {
-		return c.rpc(ctx, "files/"+op+"_batch_v2", arg, &raw)
+		return c.rpc(ctx, start, arg, &raw)
 	}); err != nil {
 		return nil, err
 	}
@@ -51,7 +79,7 @@ func (c *Client) Relocate(ctx context.Context, items []Relocation, move bool) ([
 		}
 		switch head.Tag {
 		case "complete":
-			return parseRelocationEntries(head.Entries, len(items))
+			return head.Entries, nil
 		case "failed":
 			return nil, &APIError{Status: 409, Summary: failureSummary(raw), Raw: raw}
 		case "async_job_id":
@@ -70,14 +98,16 @@ func (c *Client) Relocate(ctx context.Context, items []Relocation, move bool) ([
 		}
 		raw = nil
 		if err := Retry(ctx, 4, func() error {
-			return c.rpc(ctx, "files/"+op+"_batch/check_v2", map[string]any{"async_job_id": jobID}, &raw)
+			return c.rpc(ctx, check, map[string]any{"async_job_id": jobID}, &raw)
 		}); err != nil {
 			return nil, err
 		}
 	}
 }
 
-func parseRelocationEntries(raw json.RawMessage, n int) ([]RelocationResult, error) {
+// successKey is the field holding the entry on success ("success" for
+// move/copy, "metadata" for delete).
+func parseRelocationEntries(raw json.RawMessage, n int, successKey string) ([]RelocationResult, error) {
 	var entries []json.RawMessage
 	if err := json.Unmarshal(raw, &entries); err != nil {
 		return nil, err
@@ -90,16 +120,20 @@ func parseRelocationEntries(raw json.RawMessage, n int) ([]RelocationResult, err
 		}
 		var e struct {
 			Tag     string          `json:".tag"`
-			Success *Entry          `json:"success"`
 			Failure json.RawMessage `json:"failure"`
 		}
 		if err := json.Unmarshal(entries[i], &e); err != nil {
 			res[i].Err = err
 			continue
 		}
-		if e.Tag == "success" && e.Success != nil {
-			res[i].Entry = e.Success
-			continue
+		if e.Tag == "success" {
+			var m map[string]json.RawMessage
+			_ = json.Unmarshal(entries[i], &m)
+			var en Entry
+			if json.Unmarshal(m[successKey], &en) == nil {
+				res[i].Entry = &en
+				continue
+			}
 		}
 		res[i].Err = &APIError{Status: 409, Summary: failureSummary(e.Failure), Raw: e.Failure}
 	}

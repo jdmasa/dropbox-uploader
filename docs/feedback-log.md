@@ -20,6 +20,7 @@ Every tester report, in order, mapped to GitHub. Add a row for each new report (
 | 2026-12-02 | `log.txt` empty, could not attach | [#14](../../../issues/14) | #21 | v0.3.3 |
 | 2026-12-02 | Disconnect then reopen: no password asked | [#15](../../../issues/15) | #21 | v0.3.3 |
 | 2026-12-21 | USB drives only appear after restart; .mpg missing from file picker and no thumbnail; disconnect reported not working | [#23](../../../issues/23) | [#24](../../../pull/24) | v0.3.4 |
+| 2026-12-24 | Request: delete files/folders from Dropbox inside the app | [#26](../../../issues/26) | [#27](../../../pull/27) | v0.3.5 |
 
 ## Still to confirm with the tester
 

@@ -25,7 +25,7 @@ frontend (JS) ──Wails bindings──> app.go ──> internal/dbx      (Drop
 
 ## Dropbox panel
 
-Listing, create folder, move/copy (batch jobs polled until complete), rename and share links (`sharing.*` scopes) are in `internal/dbx/organize.go` and the matching `app.go` methods. Grid/list mode is stored separately per panel in config.
+Listing, create folder, move/copy and delete (batch jobs polled until complete via `runBatch`; delete needs no extra scope, `files.content.write` covers it), rename and share links (`sharing.*` scopes) are in `internal/dbx/organize.go` and the matching `app.go` methods. Grid/list mode is stored separately per panel in config.
 
 ## Previews and media serving
 
