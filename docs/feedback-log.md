@@ -23,6 +23,4 @@ Every tester report, in order, mapped to GitHub. Add a row for each new report (
 
 ## Still to confirm with the tester
 
-- v0.3.3 on the folder of large `.mpg` videos (untested on Windows when released). Next report: `.mpg` no longer crashes but has no thumbnail (no MPEG-2 codec on Windows 10/11).
-- Whether "disconnect doesn't work" ([#23](../../../issues/23)) was a frozen window caused by `.mpg` previews; no code defect was found.
-- The tester was on v0.3.0 (no update check): they need the Setup installer link manually.
+Nothing pending. On 2026-12-24 the tester reported that v0.3.4 is very stable and that none of the problems they flagged have come back. That covers the large `.mpg` folder, the "disconnect doesn't work" report ([#23](../../../issues/23)) and the update from v0.3.0. Their next messages were feature requests (see [#26](../../../issues/26)).
