@@ -42,24 +42,6 @@ This app does it differently:
 - The PC is kept awake while uploading, and a Windows notification appears when everything is done.
 - Closing the window during uploads asks for confirmation. Only one copy of the app runs at a time.
 
-## One-time setup: create a Dropbox app
-
-The app signs in with OAuth 2 PKCE, so it needs a Dropbox **App key** but no secret.
-
-1. Go to <https://www.dropbox.com/developers/apps> and click **Create app**.
-2. Choose **Scoped access** → **Full Dropbox**, and give it a name (e.g. "Family Uploader").
-3. On the **Settings** tab:
-   - Under **OAuth 2 → Redirect URIs**, add `http://localhost:53682/callback`.
-   - Copy the **App key**.
-4. On the **Permissions** tab, enable `files.metadata.read`, `files.content.write`, `files.content.read`, `sharing.read`, `sharing.write` and `account_info.read`, then click **Submit**.
-   - The two `sharing.*` permissions are needed for "Copy link" (added in v0.3.0). People who connected before you enabled them are asked to reconnect once, the first time they create a link.
-5. While the app is in "Development" status, up to 500 users can link it, which is plenty for family use.
-
-Then either:
-
-- **Build the key into the app (recommended):** in the GitHub repo, go to **Settings → Secrets and variables → Actions → Variables** and add `DROPBOX_APP_KEY`. Releases will then include it.
-- **Or paste it on first run:** without a built-in key, the welcome screen asks for it once. It is stored in `%APPDATA%\DropboxUploader\config.json`.
-
 ## Download and install
 
 Download `DropboxUploader-Setup-x.y.z.exe` from the [Releases](../../releases) page and run it. The installer:
@@ -81,6 +63,26 @@ The app is built with [go-legacy-win7](https://github.com/thongtech/go-legacy-wi
 The app is not code-signed, so Windows SmartScreen may show "Windows protected your PC". Click **More info → Run anyway**.
 
 A portable single `.exe` is also attached to each release.
+
+## One-time setup for your own build: create a Dropbox app
+
+Only needed if you fork the project or build it yourself. The installers on the [Releases](../../releases) page already include an App key, so regular users can skip this section.
+
+The app signs in with OAuth 2 PKCE, so it needs a Dropbox **App key** but no secret.
+
+1. Go to <https://www.dropbox.com/developers/apps> and click **Create app**.
+2. Choose **Scoped access** → **Full Dropbox**, and give it a name (e.g. "Family Uploader").
+3. On the **Settings** tab:
+   - Under **OAuth 2 → Redirect URIs**, add `http://localhost:53682/callback`.
+   - Copy the **App key**.
+4. On the **Permissions** tab, enable `files.metadata.read`, `files.content.write`, `files.content.read`, `sharing.read`, `sharing.write` and `account_info.read`, then click **Submit**.
+   - The two `sharing.*` permissions are needed for "Copy link" (added in v0.3.0). People who connected before you enabled them are asked to reconnect once, the first time they create a link.
+5. While the app is in "Development" status, up to 500 users can link it, which is plenty for family use.
+
+Then either:
+
+- **Build the key into the app (recommended):** in the GitHub repo, go to **Settings → Secrets and variables → Actions → Variables** and add `DROPBOX_APP_KEY`. Releases will then include it.
+- **Or paste it on first run:** without a built-in key, the welcome screen asks for it once. It is stored in `%APPDATA%\DropboxUploader\config.json`.
 
 ## Development
 
