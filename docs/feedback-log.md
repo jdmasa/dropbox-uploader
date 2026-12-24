@@ -24,4 +24,4 @@ Every tester report, in order, mapped to GitHub. Add a row for each new report (
 
 ## Still to confirm with the tester
 
-Nothing pending. On 2026-12-24 the tester reported that v0.3.4 is very stable and that none of the problems they flagged have come back. That covers the large `.mpg` folder, the "disconnect doesn't work" report ([#23](../../../issues/23)) and the update from v0.3.0. Their next messages were feature requests (see [#26](../../../issues/26)).
+- Delete in the Dropbox panel ([#26](../../../issues/26), v0.3.5) was released without a Windows test: ask the tester to try deleting a file and a folder, and to check they appear in Dropbox's deleted files.
