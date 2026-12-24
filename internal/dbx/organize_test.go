@@ -118,3 +118,37 @@ func TestMissingScopeIsNotLogout(t *testing.T) {
 		t.Fatalf("err = %v", err)
 	}
 }
+
+func TestDeleteBatchSyncAndAsync(t *testing.T) {
+	for _, async := range []bool{false, true} {
+		c := fakeAPI(t, func(ep string, body map[string]any) (int, string) {
+			done := `{".tag":"complete","entries":[
+				{".tag":"success","metadata":{".tag":"file","name":"a.jpg","path_display":"/Fotos/a.jpg"}},
+				{".tag":"failure","failure":{".tag":"path_lookup","path_lookup":{".tag":"not_found"}}}]}`
+			switch ep {
+			case "files/delete_batch":
+				entries, _ := body["entries"].([]any)
+				if len(entries) != 2 || entries[0].(map[string]any)["path"] != "/Fotos/a.jpg" {
+					t.Errorf("entries %v", body["entries"])
+				}
+				if async {
+					return 200, `{".tag":"async_job_id","async_job_id":"j"}`
+				}
+				return 200, done
+			case "files/delete_batch/check":
+				return 200, done
+			}
+			return 404, `{}`
+		})
+		res, err := c.DeleteBatch(context.Background(), []string{"/Fotos/a.jpg", "/Fotos/gone.jpg"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if res[0].Err != nil || res[0].Entry.PathDisplay != "/Fotos/a.jpg" {
+			t.Fatalf("async=%v first %+v", async, res[0])
+		}
+		if res[1].Err == nil || !strings.Contains(res[1].Err.Error(), "not_found") {
+			t.Fatalf("async=%v second %+v", async, res[1])
+		}
+	}
+}

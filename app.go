@@ -500,6 +500,45 @@ func (a *App) relocate(paths []string, dest string, move bool) (OpResult, error)
 	return res, nil
 }
 
+// DeleteDropbox deletes files/folders from Dropbox (they go to the account's
+// deleted-files area). The UI always asks for confirmation first.
+func (a *App) DeleteDropbox(paths []string) (OpResult, error) {
+	var res OpResult
+	c := a.dropbox()
+	if c == nil {
+		return res, dbx.ErrNotLoggedIn
+	}
+	var clean []string
+	for _, p := range paths {
+		p = strings.TrimRight(p, "/")
+		if p != "" { // never the Dropbox root
+			clean = append(clean, p)
+		}
+	}
+	if len(clean) == 0 {
+		return res, nil
+	}
+	ctx, cancel := context.WithTimeout(a.ctx, 15*time.Minute)
+	defer cancel()
+	results, err := c.DeleteBatch(ctx, clean)
+	if err != nil {
+		log.Printf("delete %d item(s): %v", len(clean), err)
+		return res, dropboxError(err)
+	}
+	for _, r := range results {
+		if r.Err != nil {
+			log.Printf("delete item: %v", r.Err)
+			res.Failed++
+			if res.FirstError == "" {
+				res.FirstError = dropboxError(r.Err).Error()
+			}
+			continue
+		}
+		res.Done++
+	}
+	return res, nil
+}
+
 // RenameDropbox renames a file or folder; it returns the new path.
 func (a *App) RenameDropbox(p, name string) (string, error) {
 	c := a.dropbox()

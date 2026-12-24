@@ -6,7 +6,7 @@ A simple Windows desktop app for **uploading** photos and videos to Dropbox with
 - **Windows:** 7 SP1, 8.1, 10 and 11, both 32-bit and 64-bit.
 
 - **Left panel:** this computer. Browse folders with large photo and video previews, and tick files or whole folders.
-- **Right panel:** your Dropbox. Pick the folder to upload into, create a new one, and organise what's there: cut/copy and paste, rename, and copy a share link (also from the right-click menu or with Ctrl+X/C/V and F2).
+- **Right panel:** your Dropbox. Pick the folder to upload into, create a new one, and organise what's there: cut/copy and paste, rename, delete (always asks first; Dropbox keeps deleted files for a while, so they can be restored from its website) and copy a share link (also from the right-click menu or with Ctrl+X/C/V, F2 and Delete).
 - **Bottom panel:** the upload list, with overall and per-file progress, speed and time left. You can pause, cancel, retry, or move a file to the front.
 
 Why not the browser or the official app?

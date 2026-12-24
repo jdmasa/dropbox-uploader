@@ -587,6 +587,33 @@ async function renameSelected() {
   } catch (err) { showError(err); }
 }
 
+async function deleteSelected() {
+  const sel = dbxSelected();
+  if (!sel.length) return;
+  const ok = await dialog({
+    title: tn('org.deleteTitle', sel.length),
+    text: t(sel.some((e) => e.kind === 'folder') ? 'org.deleteTextFolders' : 'org.deleteText'),
+    okText: t('org.delete'), cancelText: t('common.cancel'), danger: true,
+  });
+  if (!ok) return;
+  toast(t('org.deleting'));
+  try {
+    const r = await api().DeleteDropbox(sel.map((e) => e.path));
+    state.dbxSel.clear();
+    if (state.clip) {
+      const gone = new Set(sel.map((e) => e.path));
+      state.clip.paths = state.clip.paths.filter((p) => !gone.has(p));
+      if (!state.clip.paths.length) state.clip = null;
+    }
+    if (r.done) toast(tn('org.deleted', r.done), 'ok');
+    if (r.failed) toast(tn('org.someFailed', r.failed, { err: tErr(r.firstError) }), 'bad');
+  } catch (err) {
+    showError(err);
+  } finally {
+    await loadDropbox(state.dbxPath);
+  }
+}
+
 async function shareLink(path) {
   if (!path) return;
   toast(t('org.linkMaking'));
@@ -624,7 +651,7 @@ function openDbxMenu(ev) {
   const one = sel.length === 1 ? sel[0] : null;
   const items = [];
   if (one?.kind === 'folder') items.push(['open', 'folderOpen', t('org.open')]);
-  if (sel.length) items.push(['cut', 'cut', t('org.cut')], ['copy', 'copy', t('org.copy')]);
+  if (sel.length) items.push(['cut', 'cut', t('org.cut')], ['copy', 'copy', t('org.copy')], ['delete', 'trash', t('org.delete')]);
   if (one) items.push(['rename', 'rename', t('org.rename')], ['link', 'link', t('org.link')], ['web', 'external', t('org.openWeb')]);
   if (items.length) items.push(null);
   if (state.clip) items.push(['paste', 'paste', t('org.pasteHere')]);
@@ -646,6 +673,7 @@ function openDbxMenu(ev) {
       cut: () => clipSelected('cut'),
       copy: () => clipSelected('copy'),
       rename: renameSelected,
+      delete: deleteSelected,
       link: () => shareLink(one.path),
       web: () => api().OpenInDropbox(one.path, one.kind === 'folder'),
       paste,
@@ -1207,6 +1235,7 @@ function wireUI() {
   $('actCut').onclick = () => clipSelected('cut');
   $('actCopy').onclick = () => clipSelected('copy');
   $('actRename').onclick = renameSelected;
+  $('actDelete').onclick = deleteSelected;
   $('actLink').onclick = () => { const [e] = dbxSelected(); if (e) shareLink(e.path); };
   $('actClear').onclick = () => dbxSelectAll(false);
   $('pasteBtn').onclick = paste;
@@ -1263,6 +1292,7 @@ function wireUI() {
       if (ctrl && k === 'x') { e.preventDefault(); clipSelected('cut'); return; }
       if (ctrl && k === 'c') { e.preventDefault(); clipSelected('copy'); return; }
       if (ctrl && k === 'v') { e.preventDefault(); paste(); return; }
+      if (e.key === 'Delete') { e.preventDefault(); deleteSelected(); return; }
       if (e.key === 'F2') { e.preventDefault(); if (state.dbxSel.size === 1) renameSelected(); return; }
       if (e.key === 'Escape') { dbxSelectAll(false); return; }
       if (e.key === 'Backspace' && state.dbxPath) { loadDropbox(state.dbx.parent); return; }
